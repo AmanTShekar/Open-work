@@ -1,0 +1,1180 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { useEditor, EditorContent } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import TaskList from "@tiptap/extension-task-list";
+import TaskItem from "@tiptap/extension-task-item";
+import Placeholder from "@tiptap/extension-placeholder";
+import {
+  Bold,
+  Italic,
+  Heading1,
+  Heading2,
+  List,
+  Check,
+  CheckSquare,
+  Clock,
+  Code,
+  Copy,
+  FileText,
+  Film,
+  Image as ImageIcon,
+  Info,
+  Quote,
+  RefreshCw,
+  Save,
+  Search,
+  Trash2,
+  RotateCcw,
+  X,
+} from "lucide-react";
+import { api } from "@/lib/api";
+import type { PageDTO, TrashTaskDTO } from "@/lib/types";
+import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
+import { normalizePageIconKey, PAGE_ICON_OPTIONS, PageIcon } from "./PageIcon";
+
+interface NotionEditorProps {
+  groupId: string;
+  page: PageDTO;
+  canEdit: boolean;
+  onUpdated: (page: PageDTO) => void;
+  onTrashed: (pageId: string) => void;
+}
+
+export function NotionEditor({ groupId, page, canEdit, onUpdated, onTrashed }: NotionEditorProps) {
+  const [title, setTitle] = useState(page.title);
+  const [icon, setIcon] = useState(() => normalizePageIconKey(page.icon, page.doc_type));
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [savedAt, setSavedAt] = useState<string>("");
+  const [error, setError] = useState("");
+  const [slashMenuOpen, setSlashMenuOpen] = useState(false);
+
+  const loadedPageIdRef = useRef<string>("");
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFlushRef = useRef<(() => void) | null>(null);
+
+  const editor = useEditor({
+    immediatelyRender: false,
+    editable: canEdit,
+    extensions: [
+      StarterKit,
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Placeholder.configure({
+        placeholder: "Type '/' for blocks, or start writing notes...",
+      }),
+    ],
+    content: (page.content_json as Record<string, unknown>) || { type: "doc", content: [{ type: "paragraph" }] },
+    onUpdate: () => {
+      if (canEdit) {
+        setDirty(true);
+      }
+    },
+    editorProps: {
+      attributes: {
+        class: "prose prose-invert prose-zinc max-w-none min-h-[460px] focus:outline-none py-5 text-[15px] leading-relaxed",
+      },
+      handleKeyDown: (_view, event) => {
+        if (event.key === "/") {
+          setSlashMenuOpen(true);
+        } else if (event.key === "Escape") {
+          setSlashMenuOpen(false);
+        }
+        return false;
+      },
+    },
+  });
+
+  // Flush any dirty edits from the previous page before switching editor content.
+  useEffect(() => {
+    if (!editor) return;
+    editor.setEditable(canEdit);
+    if (loadedPageIdRef.current !== page.id) {
+      if (loadedPageIdRef.current && pendingFlushRef.current) {
+        pendingFlushRef.current();
+        pendingFlushRef.current = null;
+      }
+      loadedPageIdRef.current = page.id;
+      setTitle(page.title);
+      setIcon(normalizePageIconKey(page.icon, page.doc_type));
+      setDirty(false);
+      setError("");
+      if (page.content_json) {
+        editor.commands.setContent(page.content_json);
+      }
+    }
+  }, [page.id, page.title, page.icon, page.doc_type, page.content_json, canEdit, editor]);
+
+  const saveNow = useCallback(async () => {
+    if (!canEdit || !editor) return;
+    setSaving(true);
+    setError("");
+    try {
+      const res = await api.updatePage(groupId, page.id, {
+        title: title.trim() || "Untitled",
+        icon: icon.trim() || "doc",
+        content_json: editor.getJSON() as Record<string, unknown>,
+      });
+      onUpdated(res.page);
+      setDirty(false);
+      setSavedAt(new Date().toLocaleTimeString());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save page");
+    } finally {
+      setSaving(false);
+    }
+  }, [canEdit, editor, groupId, page.id, title, icon, onUpdated]);
+
+  // Debounced 1.5s auto-save when dirty, plus synchronous flush target on unmount/page switch
+  useEffect(() => {
+    if (!dirty || !canEdit || !editor) {
+      pendingFlushRef.current = null;
+      return;
+    }
+    const targetId = page.id;
+    const snapTitle = title.trim() || "Untitled";
+    const snapIcon = icon.trim() || "doc";
+    const snapJson = editor.getJSON() as Record<string, unknown>;
+    pendingFlushRef.current = () => {
+      api.updatePage(groupId, targetId, {
+        title: snapTitle,
+        icon: snapIcon,
+        content_json: snapJson,
+      }).catch(() => {});
+    };
+
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = setTimeout(() => {
+      pendingFlushRef.current = null;
+      saveNow();
+    }, 1500);
+    return () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    };
+  }, [dirty, canEdit, saveNow, editor, groupId, page.id, title, icon]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingFlushRef.current) {
+        pendingFlushRef.current();
+        pendingFlushRef.current = null;
+      }
+    };
+  }, []);
+
+  // Ctrl+S / Cmd+S shortcut
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveNow();
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [saveNow]);
+
+  async function moveToTrash() {
+    if (!canEdit) return;
+    setError("");
+    try {
+      await api.deletePage(groupId, page.id);
+      onTrashed(page.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete page");
+    }
+  }
+
+  function insertSlashBlock(action: () => void) {
+    if (!editor) return;
+    setSlashMenuOpen(false);
+    const { from } = editor.state.selection;
+    const textBefore = editor.state.doc.textBetween(Math.max(0, from - 1), from);
+    if (textBefore === "/") {
+      editor.chain().focus().deleteRange({ from: from - 1, to: from }).run();
+    }
+    action();
+  }
+
+  return (
+    <div className="max-w-5xl mx-auto px-6 sm:px-10 py-8 sm:py-10">
+      {error && (
+        <div className="mb-4 rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-[13px] text-red-200">
+          {error}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-zinc-800/80">
+        <div className="flex items-center gap-3.5 flex-1 min-w-0">
+          <div className="relative flex items-center gap-2 rounded-xl bg-zinc-900 border border-zinc-800 px-3 h-12 shrink-0">
+            <PageIcon icon={icon} docType={page.doc_type} className="w-5 h-5" />
+            {canEdit && (
+              <select
+                aria-label="Page Icon"
+                value={icon}
+                onChange={(e) => {
+                  setIcon(e.target.value);
+                  setDirty(true);
+                }}
+                className="bg-transparent text-xs text-zinc-300 focus:outline-none cursor-pointer"
+              >
+                {PAGE_ICON_OPTIONS.map((opt) => (
+                  <option key={opt.key} value={opt.key}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+          <input
+            type="text"
+            value={title}
+            disabled={!canEdit}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setDirty(true);
+            }}
+            placeholder="Untitled page..."
+            className="w-full text-2xl sm:text-3xl font-bold tracking-tight bg-transparent text-white placeholder:text-zinc-500 focus:outline-none truncate"
+          />
+        </div>
+
+        <div className="flex items-center gap-2.5 shrink-0">
+          {dirty && !saving && <span className="text-[13px] text-amber-400 font-medium">Unsaved...</span>}
+          {!dirty && savedAt && <span className="text-[13px] text-zinc-400">Saved {savedAt}</span>}
+          {canEdit && (
+            <>
+              <button
+                onClick={saveNow}
+                disabled={saving}
+                className="inline-flex items-center gap-2 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition"
+              >
+                <Save className="w-4 h-4" />
+                {saving ? "Saving..." : "Save"}
+              </button>
+              <button
+                onClick={moveToTrash}
+                aria-label="Move to 30-day Trash"
+                title="Move to 30-day Trash"
+                className="p-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-300 text-zinc-300 transition"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {canEdit && editor && (
+        <div className="relative flex flex-wrap items-center gap-1.5 my-4 px-2.5 py-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 text-zinc-300">
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleBold().run()}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("bold") ? "bg-white text-zinc-950" : ""}`}
+            aria-label="Bold"
+            title="Bold"
+          >
+            <Bold className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleItalic().run()}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("italic") ? "bg-white text-zinc-950" : ""}`}
+            aria-label="Italic"
+            title="Italic"
+          >
+            <Italic className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("heading", { level: 1 }) ? "bg-white text-zinc-950" : ""}`}
+            aria-label="Heading 1"
+            title="Heading 1"
+          >
+            <Heading1 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("heading", { level: 2 }) ? "bg-white text-zinc-950" : ""}`}
+            aria-label="Heading 2"
+            title="Heading 2"
+          >
+            <Heading2 className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleBulletList().run()}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("bulletList") ? "bg-white text-zinc-950" : ""}`}
+            aria-label="Bullet List"
+            title="Bullet List"
+          >
+            <List className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleTaskList().run()}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("taskList") ? "bg-white text-zinc-950" : ""}`}
+            aria-label="Checklist"
+            title="Checklist"
+          >
+            <CheckSquare className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("codeBlock") ? "bg-white text-zinc-950" : ""}`}
+            aria-label="Code Block"
+            title="Code Block"
+          >
+            <Code className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => editor.chain().focus().toggleBlockquote().run()}
+            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("blockquote") ? "bg-white text-zinc-950" : ""}`}
+            aria-label="Quote"
+            title="Quote"
+          >
+            <Quote className="w-4 h-4" />
+          </button>
+
+          {slashMenuOpen && (
+            <div className="absolute left-0 top-12 z-20 w-60 rounded-xl border border-zinc-700 bg-zinc-900 p-2 shadow-2xl text-[13px] space-y-0.5">
+              <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Insert Block</div>
+              <button
+                type="button"
+                onClick={() => insertSlashBlock(() => editor.chain().focus().toggleHeading({ level: 1 }).run())}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100"
+              >
+                Heading 1
+              </button>
+              <button
+                type="button"
+                onClick={() => insertSlashBlock(() => editor.chain().focus().toggleTaskList().run())}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100"
+              >
+                Task Checklist
+              </button>
+              <button
+                type="button"
+                onClick={() => insertSlashBlock(() => editor.chain().focus().toggleBulletList().run())}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100"
+              >
+                Bullet List
+              </button>
+              <button
+                type="button"
+                onClick={() => insertSlashBlock(() => editor.chain().focus().toggleCodeBlock().run())}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100"
+              >
+                Code Snippet
+              </button>
+              <button
+                type="button"
+                onClick={() => setSlashMenuOpen(false)}
+                className="w-full text-left px-3 py-1.5 text-zinc-400 hover:text-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="mt-2">
+        <EditorContent editor={editor} />
+      </div>
+    </div>
+  );
+}
+
+interface TrashDrawerProps {
+  groupId: string;
+  onRestored: () => void;
+}
+
+type TrashCategory = "all" | "pages" | "tasks" | "assets";
+
+interface TrashedAssetItem {
+  id: string;
+  file_name: string;
+  mime_type: string;
+  deleted_at?: string | null;
+}
+
+function getRetentionInfo(deletedAt?: string | null): {
+  remainingDays: number;
+  label: string;
+  urgent: boolean;
+  expiryText: string;
+} {
+  if (!deletedAt) {
+    return {
+      remainingDays: 30,
+      label: "30d retention",
+      urgent: false,
+      expiryText: "Recoverable for 30 days after deletion",
+    };
+  }
+  const deletedDate = new Date(deletedAt);
+  if (Number.isNaN(deletedDate.getTime())) {
+    return {
+      remainingDays: 30,
+      label: "30d retention",
+      urgent: false,
+      expiryText: "Recoverable for 30 days",
+    };
+  }
+  const msPerDay = 24 * 60 * 60 * 1000;
+  const elapsed = Math.max(0, Math.floor((Date.now() - deletedDate.getTime()) / msPerDay));
+  const remainingDays = Math.max(0, 30 - elapsed);
+  const expiryDate = new Date(deletedDate.getTime() + 30 * msPerDay);
+  return {
+    remainingDays,
+    label: remainingDays === 0 ? "Expires today" : `${remainingDays}d left`,
+    urgent: remainingDays <= 7,
+    expiryText: `Auto-purges ${expiryDate.toLocaleDateString()}`,
+  };
+}
+
+export function TrashPagesView({ groupId, onRestored }: TrashDrawerProps) {
+  const [trashedPages, setTrashedPages] = useState<PageDTO[]>([]);
+  const [trashedTasks, setTrashedTasks] = useState<TrashTaskDTO[]>([]);
+  const [trashedAssets, setTrashedAssets] = useState<TrashedAssetItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<TrashCategory>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [restoringKey, setRestoringKey] = useState("");
+  const [confirmBulkRestore, setConfirmBulkRestore] = useState(false);
+  const [expandedKey, setExpandedKey] = useState("");
+  const [copiedKey, setCopiedKey] = useState("");
+  const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+
+  const loadTrash = useCallback(
+    (silent = false) => {
+      if (silent) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setError("");
+      Promise.allSettled([
+        api.listTrashPages(groupId),
+        api.listTrashTasks(groupId),
+        api.listTrashAssets(groupId),
+      ])
+        .then(([pRes, tRes, aRes]) => {
+          setTrashedPages(pRes.status === "fulfilled" ? pRes.value.pages : []);
+          setTrashedTasks(tRes.status === "fulfilled" ? tRes.value.tasks : []);
+          setTrashedAssets(aRes.status === "fulfilled" ? aRes.value.assets : []);
+          if (
+            pRes.status === "rejected" &&
+            tRes.status === "rejected" &&
+            aRes.status === "rejected"
+          ) {
+            setError("You do not have permission to view trashed items in this Work Group.");
+          }
+        })
+        .finally(() => {
+          setLoading(false);
+          setRefreshing(false);
+        });
+    },
+    [groupId]
+  );
+
+  useEffect(() => {
+    setConfirmBulkRestore(false);
+    setExpandedKey("");
+    setSuccessMsg("");
+    loadTrash(false);
+  }, [loadTrash]);
+
+  async function restorePage(page: PageDTO) {
+    const key = `page:${page.id}`;
+    setRestoringKey(key);
+    setError("");
+    setSuccessMsg("");
+    try {
+      await api.restorePage(groupId, page.id);
+      setTrashedPages((prev) => prev.filter((p) => p.id !== page.id));
+      setSuccessMsg(`Restored "${page.title}" to Docs & Sheets.`);
+      onRestored();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to restore page");
+    } finally {
+      setRestoringKey("");
+    }
+  }
+
+  async function restoreTask(task: TrashTaskDTO) {
+    const key = `task:${task.id}`;
+    setRestoringKey(key);
+    setError("");
+    setSuccessMsg("");
+    try {
+      await api.restoreTask(groupId, task.id);
+      setTrashedTasks((prev) => prev.filter((t) => t.id !== task.id));
+      setSuccessMsg(`Restored [${task.code}] ${task.title} to the Jira Board.`);
+      onRestored();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to restore task");
+    } finally {
+      setRestoringKey("");
+    }
+  }
+
+  async function restoreAsset(asset: TrashedAssetItem) {
+    const key = `asset:${asset.id}`;
+    setRestoringKey(key);
+    setError("");
+    setSuccessMsg("");
+    try {
+      await api.restoreAsset(groupId, asset.id);
+      setTrashedAssets((prev) => prev.filter((a) => a.id !== asset.id));
+      setSuccessMsg(`Restored "${asset.file_name}" to Media & Files.`);
+      onRestored();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to restore file");
+    } finally {
+      setRestoringKey("");
+    }
+  }
+
+  function copyCardRef(key: string, value: string) {
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
+    navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        setCopiedKey(key);
+        window.setTimeout(() => setCopiedKey((cur) => (cur === key ? "" : cur)), 1500);
+      })
+      .catch(() => {});
+  }
+
+  const q = searchQuery.trim().toLowerCase();
+
+  const filteredPages = trashedPages.filter((p) => {
+    if (activeCategory !== "all" && activeCategory !== "pages") return false;
+    if (!q) return true;
+    return (
+      p.title.toLowerCase().includes(q) ||
+      (p.doc_type || "doc").toLowerCase().includes(q) ||
+      p.id.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredTasks = trashedTasks.filter((t) => {
+    if (activeCategory !== "all" && activeCategory !== "tasks") return false;
+    if (!q) return true;
+    return (
+      t.title.toLowerCase().includes(q) ||
+      t.code.toLowerCase().includes(q) ||
+      t.status.toLowerCase().includes(q) ||
+      t.priority.toLowerCase().includes(q)
+    );
+  });
+
+  const filteredAssets = trashedAssets.filter((a) => {
+    if (activeCategory !== "all" && activeCategory !== "assets") return false;
+    if (!q) return true;
+    return (
+      a.file_name.toLowerCase().includes(q) ||
+      a.mime_type.toLowerCase().includes(q) ||
+      a.id.toLowerCase().includes(q)
+    );
+  });
+
+  const totalCount = trashedPages.length + trashedTasks.length + trashedAssets.length;
+  const visibleCount = filteredPages.length + filteredTasks.length + filteredAssets.length;
+
+  async function handleBulkRestoreVisible() {
+    if (visibleCount === 0) return;
+    setRestoringKey("bulk");
+    setConfirmBulkRestore(false);
+    setError("");
+    setSuccessMsg("");
+    try {
+      const results = await Promise.allSettled([
+        ...filteredPages.map((p) => api.restorePage(groupId, p.id).then(() => ({ kind: "page" as const, id: p.id }))),
+        ...filteredTasks.map((t) => api.restoreTask(groupId, t.id).then(() => ({ kind: "task" as const, id: t.id }))),
+        ...filteredAssets.map((a) => api.restoreAsset(groupId, a.id).then(() => ({ kind: "asset" as const, id: a.id }))),
+      ]);
+
+      const restoredPageIds = new Set<string>();
+      const restoredTaskIds = new Set<string>();
+      const restoredAssetIds = new Set<string>();
+      let failed = 0;
+      for (const r of results) {
+        if (r.status === "fulfilled") {
+          if (r.value.kind === "page") restoredPageIds.add(r.value.id);
+          if (r.value.kind === "task") restoredTaskIds.add(r.value.id);
+          if (r.value.kind === "asset") restoredAssetIds.add(r.value.id);
+        } else {
+          failed += 1;
+        }
+      }
+      const restoredTotal = restoredPageIds.size + restoredTaskIds.size + restoredAssetIds.size;
+      if (restoredPageIds.size > 0) {
+        setTrashedPages((prev) => prev.filter((p) => !restoredPageIds.has(p.id)));
+      }
+      if (restoredTaskIds.size > 0) {
+        setTrashedTasks((prev) => prev.filter((t) => !restoredTaskIds.has(t.id)));
+      }
+      if (restoredAssetIds.size > 0) {
+        setTrashedAssets((prev) => prev.filter((a) => !restoredAssetIds.has(a.id)));
+      }
+      if (restoredTotal > 0) {
+        onRestored();
+        setSuccessMsg(`Restored ${restoredTotal} item${restoredTotal === 1 ? "" : "s"} cleanly.`);
+      }
+      if (failed > 0) {
+        setError(`${failed} item${failed === 1 ? "" : "s"} could not be restored with your current permissions.`);
+      }
+    } finally {
+      setRestoringKey("");
+    }
+  }
+
+  return (
+    <div className="max-w-6xl mx-auto p-6 sm:p-8 lg:p-10 space-y-6">
+      {/* Header */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-zinc-800/85">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-2 rounded-full border border-zinc-700/80 bg-zinc-900 px-3 py-1 text-xs font-medium text-zinc-200">
+            <Trash2 className="w-3.5 h-3.5 text-zinc-300" />
+            <span>30-Day Soft-Delete Recovery</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            30-Day Trash Bin
+          </h1>
+          <p className="text-sm text-zinc-300 max-w-2xl leading-relaxed">
+            Recover soft-deleted docs, spreadsheets, issues, and creative assets cleanly within 30 days.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => loadTrash(true)}
+          disabled={refreshing || loading}
+          className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-55 px-3.5 py-2.5 text-[13px] font-medium text-zinc-100 shrink-0 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+        >
+          <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
+          <span>{refreshing ? "Refreshing..." : "Refresh Bin"}</span>
+        </button>
+      </header>
+
+      {/* Summary Stats Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
+        <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4">
+          <p className="text-xs text-zinc-400">Total Recoverable</p>
+          <p className="text-2xl font-bold text-white mt-1">{totalCount}</p>
+        </div>
+        <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4">
+          <p className="text-xs text-zinc-400">Docs &amp; Sheets</p>
+          <p className="text-2xl font-bold text-white mt-1">{trashedPages.length}</p>
+        </div>
+        <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4">
+          <p className="text-xs text-zinc-400">Tasks &amp; Issues</p>
+          <p className="text-2xl font-bold text-white mt-1">{trashedTasks.length}</p>
+        </div>
+        <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4">
+          <p className="text-xs text-zinc-400">Media &amp; Files</p>
+          <p className="text-2xl font-bold text-white mt-1">{trashedAssets.length}</p>
+        </div>
+      </div>
+
+      {/* Category Filter Tabs + Search + Bulk Action */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-3">
+        <div role="tablist" aria-label="Trash item categories" className="flex flex-wrap gap-1.5">
+          {(
+            [
+              ["all", `All (${totalCount})`],
+              ["pages", `Docs & Sheets (${trashedPages.length})`],
+              ["tasks", `Tasks (${trashedTasks.length})`],
+              ["assets", `Media & Files (${trashedAssets.length})`],
+            ] as const
+          ).map(([cat, label]) => (
+            <button
+              key={cat}
+              type="button"
+              role="tab"
+              aria-selected={activeCategory === cat}
+              onClick={() => {
+                setActiveCategory(cat);
+                setConfirmBulkRestore(false);
+              }}
+              className={`rounded-xl px-3.5 py-2 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                activeCategory === cat
+                  ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                  : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 sm:flex-none min-w-[220px]">
+            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              aria-label="Filter trashed items"
+              placeholder="Search title, code, type..."
+              className="w-full sm:w-60 rounded-xl border border-zinc-800 bg-zinc-950 pl-9 pr-8 py-2 text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear trash filter"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {visibleCount > 1 && !confirmBulkRestore && (
+            <button
+              type="button"
+              disabled={restoringKey !== ""}
+              onClick={() => setConfirmBulkRestore(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 px-3.5 py-2 text-[13px] font-medium text-zinc-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Restore All Visible ({visibleCount})</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {confirmBulkRestore && (
+        <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-[13px] text-amber-100">
+          <span>
+            Restore all <strong>{visibleCount}</strong> visible item{visibleCount === 1 ? "" : "s"} back to your active workspace?
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={restoringKey === "bulk"}
+              onClick={handleBulkRestoreVisible}
+              className="rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-55 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition"
+            >
+              {restoringKey === "bulk" ? "Restoring..." : "Confirm Restore"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmBulkRestore(false)}
+              className="rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-200 transition"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="rounded-2xl bg-red-500/12 border border-red-500/35 px-4 py-3 text-[13px] text-red-200 flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError("")} aria-label="Dismiss error" className="text-red-300 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {successMsg && (
+        <div role="status" className="rounded-2xl bg-emerald-500/12 border border-emerald-500/35 px-4 py-3 text-[13px] text-emerald-200 flex items-center justify-between gap-3">
+          <span>{successMsg}</span>
+          <button type="button" onClick={() => setSuccessMsg("")} aria-label="Dismiss notice" className="text-emerald-300 hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] py-14">
+          <OpenWorkInlineLoader
+            label="Loading 30-day trash bin..."
+            sublabel="Checking recoverable docs, sheets, tasks, and files"
+            size={34}
+          />
+        </div>
+      ) : visibleCount === 0 ? (
+        <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-10 text-center space-y-3">
+          <div className="w-12 h-12 rounded-2xl border border-zinc-800 bg-zinc-900 flex items-center justify-center mx-auto">
+            <Trash2 className="w-6 h-6 text-zinc-400" />
+          </div>
+          <div className="space-y-1">
+            <h2 className="text-base font-semibold text-white">
+              {totalCount === 0 ? "30-Day Trash Bin is Empty" : "No Matching Items Found"}
+            </h2>
+            <p className="text-sm text-zinc-400 max-w-md mx-auto">
+              {totalCount === 0
+                ? "Anything you soft-delete across docs, tasks, or media will appear here for 30 days so your team can restore it cleanly."
+                : "Try adjusting your category filter or search query."}
+            </p>
+          </div>
+          {totalCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveCategory("all");
+                setSearchQuery("");
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-xs font-medium text-zinc-200 transition"
+            >
+              Reset Filters
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-8">
+          {/* Docs & Sheets Card Grid */}
+          {filteredPages.length > 0 && (
+            <section aria-label="Trashed Docs and Sheets" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                  Docs &amp; Sheets ({filteredPages.length})
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredPages.map((p) => {
+                  const key = `page:${p.id}`;
+                  const retention = getRetentionInfo(p.deleted_at);
+                  const isExpanded = expandedKey === key;
+                  const isBusy = restoringKey === key || restoringKey === "bulk";
+                  return (
+                    <article
+                      key={p.id}
+                      className="rounded-2xl border border-zinc-800/90 bg-[#0d0d11] hover:border-zinc-700 p-5 flex flex-col justify-between gap-4 transition"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-10 h-10 rounded-xl border border-zinc-700/80 bg-zinc-900 flex items-center justify-center shrink-0">
+                              <PageIcon icon={p.icon} docType={p.doc_type} className="w-5 h-5" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                                <span className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-300">
+                                  {p.doc_type === "sheet" ? "Spreadsheet" : "Document"}
+                                </span>
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                                    retention.urgent
+                                      ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                                      : "border-zinc-800 bg-zinc-950 text-zinc-300"
+                                  }`}
+                                >
+                                  <Clock className="w-2.5 h-2.5" />
+                                  {retention.label}
+                                </span>
+                              </div>
+                              <h3 className="text-[15.5px] font-semibold text-white truncate" title={p.title}>
+                                {p.title}
+                              </h3>
+                            </div>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-zinc-400">
+                          Deleted {p.deleted_at ? new Date(p.deleted_at).toLocaleString() : "recently"}
+                        </p>
+
+                        {isExpanded && (
+                          <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3 text-xs text-zinc-300 space-y-1.5">
+                            <p><span className="text-zinc-400">ID:</span> <span className="font-mono text-zinc-200">{p.id}</span></p>
+                            <p><span className="text-zinc-400">Retention:</span> {retention.expiryText}</p>
+                            <p className="text-zinc-400">Restores document hierarchy back into Docs &amp; Sheets.</p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-800/80">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => restorePage(p)}
+                          className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-55 px-3.5 py-2 text-[13px] font-semibold text-zinc-950 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >
+                          <RotateCcw className={`w-3.5 h-3.5 ${isBusy ? "animate-spin" : ""}`} />
+                          <span>{isBusy ? "Restoring..." : "Restore Document"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => setExpandedKey(isExpanded ? "" : key)}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        >
+                          <Info className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Details</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyCardRef(key, p.title)}
+                          title="Copy document title"
+                          aria-label={`Copy title ${p.title}`}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        >
+                          {copiedKey === key ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                              <span>Copy Title</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Tasks Card Grid */}
+          {filteredTasks.length > 0 && (
+            <section aria-label="Trashed Tasks and Issues" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                  Tasks &amp; Issues ({filteredTasks.length})
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredTasks.map((t) => {
+                  const key = `task:${t.id}`;
+                  const retention = getRetentionInfo(t.deleted_at);
+                  const isExpanded = expandedKey === key;
+                  const isBusy = restoringKey === key || restoringKey === "bulk";
+                  return (
+                    <article
+                      key={t.id}
+                      className="rounded-2xl border border-zinc-800/90 bg-[#0d0d11] hover:border-zinc-700 p-5 flex flex-col justify-between gap-4 transition"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-xl border border-emerald-500/30 bg-emerald-500/10 flex items-center justify-center shrink-0">
+                            <CheckSquare className="w-5 h-5 text-emerald-400" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                              <span className="rounded-md border border-sky-500/35 bg-sky-500/12 px-2 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+                                {t.code}
+                              </span>
+                              <span className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium uppercase text-zinc-300">
+                                {t.priority}
+                              </span>
+                              <span className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] font-medium capitalize text-zinc-300">
+                                {t.status.replace("_", " ")}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                                  retention.urgent
+                                    ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                                    : "border-zinc-800 bg-zinc-950 text-zinc-300"
+                                }`}
+                              >
+                                <Clock className="w-2.5 h-2.5" />
+                                {retention.label}
+                              </span>
+                            </div>
+                            <h3 className="text-[15.5px] font-semibold text-white truncate" title={t.title}>
+                              {t.title}
+                            </h3>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-zinc-400">
+                          Deleted {t.deleted_at ? new Date(t.deleted_at).toLocaleString() : "recently"}
+                        </p>
+
+                        {isExpanded && (
+                          <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3 text-xs text-zinc-300 space-y-1.5">
+                            <p><span className="text-zinc-400">Issue Key:</span> <span className="font-mono text-sky-300">{t.code}</span> · <span className="font-mono text-zinc-400">{t.id}</span></p>
+                            <p><span className="text-zinc-400">Retention:</span> {retention.expiryText}</p>
+                            <p className="text-zinc-400">Restores task, status, priority, and references back to Issues &amp; Jira Board.</p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-800/80">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => restoreTask(t)}
+                          className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-55 px-3.5 py-2 text-[13px] font-semibold text-zinc-950 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >
+                          <RotateCcw className={`w-3.5 h-3.5 ${isBusy ? "animate-spin" : ""}`} />
+                          <span>{isBusy ? "Restoring..." : "Restore Issue"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => setExpandedKey(isExpanded ? "" : key)}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        >
+                          <Info className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Details</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyCardRef(key, `${t.code} ${t.title}`)}
+                          title="Copy issue key and title"
+                          aria-label={`Copy issue ${t.code}`}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        >
+                          {copiedKey === key ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                              <span>Copy Key</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Media & Files Card Grid */}
+          {filteredAssets.length > 0 && (
+            <section aria-label="Trashed Media and Files" className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+                  Media &amp; Files ({filteredAssets.length})
+                </h2>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {filteredAssets.map((a) => {
+                  const key = `asset:${a.id}`;
+                  const retention = getRetentionInfo(a.deleted_at);
+                  const isExpanded = expandedKey === key;
+                  const isBusy = restoringKey === key || restoringKey === "bulk";
+                  const mime = (a.mime_type || "").toLowerCase();
+                  const AssetIcon = mime.startsWith("image/")
+                    ? ImageIcon
+                    : mime.startsWith("video/") || mime.startsWith("audio/")
+                      ? Film
+                      : FileText;
+                  const iconColor = mime.startsWith("image/")
+                    ? "text-pink-400"
+                    : mime.startsWith("video/") || mime.startsWith("audio/")
+                      ? "text-sky-400"
+                      : "text-zinc-300";
+
+                  return (
+                    <article
+                      key={a.id}
+                      className="rounded-2xl border border-zinc-800/90 bg-[#0d0d11] hover:border-zinc-700 p-5 flex flex-col justify-between gap-4 transition"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start gap-3">
+                          <div className="w-10 h-10 rounded-xl border border-zinc-700/80 bg-zinc-900 flex items-center justify-center shrink-0">
+                            <AssetIcon className={`w-5 h-5 ${iconColor}`} />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5 mb-1">
+                              <span className="rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[10px] text-zinc-300 max-w-[180px] truncate">
+                                {a.mime_type || "application/octet-stream"}
+                              </span>
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                                  retention.urgent
+                                    ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                                    : "border-zinc-800 bg-zinc-950 text-zinc-300"
+                                }`}
+                              >
+                                <Clock className="w-2.5 h-2.5" />
+                                {retention.label}
+                              </span>
+                            </div>
+                            <h3 className="text-[15.5px] font-semibold text-white truncate" title={a.file_name}>
+                              {a.file_name}
+                            </h3>
+                          </div>
+                        </div>
+
+                        <p className="text-xs text-zinc-400">
+                          Deleted {a.deleted_at ? new Date(a.deleted_at).toLocaleString() : "recently"}
+                        </p>
+
+                        {isExpanded && (
+                          <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3 text-xs text-zinc-300 space-y-1.5">
+                            <p><span className="text-zinc-400">Asset ID:</span> <span className="font-mono text-zinc-200">{a.id}</span></p>
+                            <p><span className="text-zinc-400">Retention:</span> {retention.expiryText}</p>
+                            <p className="text-zinc-400">Restores file versions and task/channel links into Media &amp; Files.</p>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-800/80">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => restoreAsset(a)}
+                          className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-55 px-3.5 py-2 text-[13px] font-semibold text-zinc-950 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                        >
+                          <RotateCcw className={`w-3.5 h-3.5 ${isBusy ? "animate-spin" : ""}`} />
+                          <span>{isBusy ? "Restoring..." : "Restore File"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          onClick={() => setExpandedKey(isExpanded ? "" : key)}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        >
+                          <Info className="w-3.5 h-3.5 text-zinc-400" />
+                          <span>Details</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyCardRef(key, a.file_name)}
+                          title="Copy filename"
+                          aria-label={`Copy filename ${a.file_name}`}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        >
+                          {copiedKey === key ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-400" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                              <span>Copy Name</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

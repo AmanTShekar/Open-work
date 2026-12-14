@@ -1,0 +1,2644 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import {
+  Bell,
+  CheckSquare,
+  ChevronDown,
+  ChevronRight,
+  FileSpreadsheet,
+  FileText,
+  Film,
+  GitBranch,
+  Globe,
+  Lock,
+  LogOut,
+  Menu,
+  MessageCircle,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Plus,
+  Rocket,
+  Search,
+  Settings,
+  Shield,
+  ShieldAlert,
+  SlidersHorizontal,
+  Sparkles,
+  Trash2,
+  Users,
+  Wrench,
+  X,
+  Zap,
+} from "lucide-react";
+import { api, buildWebSocketURL, tryRefreshSession } from "@/lib/api";
+import { getSearchKindMeta, parseSnippetHighlights } from "@/lib/searchUtils";
+import { usePresenceAutomation } from "@/hooks/usePresenceAutomation";
+import {
+  formatStatusSourceLabel,
+  getContrastTextHex,
+  mergePresenceSettings,
+} from "@/lib/presenceEngine";
+import { RoleBadge, RoleIdentityIcon } from "./IdentityBadges";
+import { OpenWorkLogo } from "./OpenWorkLogo";
+import { OpenWorkStatusScreen } from "./OpenWorkStatusScreen";
+import { PageIcon } from "./PageIcon";
+import {
+  PersonalizedAvatar,
+  UserProfileCardModal,
+  formatSpecialTag,
+  getStatusMeta,
+} from "./UserProfileUI";
+import {
+  hasPerm,
+  PERM,
+  type ChannelDTO,
+  type MemberDTO,
+  type NotificationDTO,
+  type PageDTO,
+  type PermissionDef,
+  type RoleDTO,
+  type SearchResultDTO,
+  type TaskDTO,
+  type UserSummary,
+  type UserWorkspaceStateDTO,
+  type WorkGroupSummary,
+} from "@/lib/types";
+import { TaskHub } from "./TaskHub";
+import { MediaGallerySkeleton, WorkspaceModuleSkeleton } from "./MediaSkeletons";
+
+const TabLoader = () => <WorkspaceModuleSkeleton />;
+
+const NotionEditor = dynamic(() => import("./NotionEditor").then((m) => m.NotionEditor), { ssr: false, loading: TabLoader });
+const TrashPagesView = dynamic(() => import("./NotionEditor").then((m) => m.TrashPagesView), { ssr: false, loading: TabLoader });
+const SpreadsheetEditor = dynamic(() => import("./SpreadsheetEditor").then((m) => m.SpreadsheetEditor), { ssr: false, loading: TabLoader });
+const MediaHub = dynamic(() => import("./MediaHub").then((m) => m.MediaHub), {
+  ssr: false,
+  loading: () => <MediaGallerySkeleton />,
+});
+const ChatHub = dynamic(() => import("./ChatHub").then((m) => m.ChatHub), { ssr: false, loading: TabLoader });
+const VoiceRoomPanel = dynamic(() => import("./VoiceRoomPanel").then((m) => m.VoiceRoomPanel), { ssr: false });
+const GitHubPanel = dynamic(() => import("./GitHubPanel").then((m) => m.GitHubPanel), { ssr: false, loading: TabLoader });
+const RoleManager = dynamic(() => import("./RoleManager").then((m) => m.RoleManager), { ssr: false, loading: TabLoader });
+const OrgAdminPanel = dynamic(() => import("./OrgAdminPanel").then((m) => m.OrgAdminPanel), { ssr: false, loading: TabLoader });
+const AutomationHub = dynamic(() => import("./AutomationHub").then((m) => m.AutomationHub), { ssr: false, loading: TabLoader });
+const SecurityModal = dynamic(() => import("./SecurityModal").then((m) => m.SecurityModal), { ssr: false });
+const DMFloatPopup = dynamic(() => import("./DMFloatPopup").then((m) => m.DMFloatPopup), { ssr: false });
+const WorkspaceSideChat = dynamic(() => import("./WorkspaceSideChat").then((m) => m.WorkspaceSideChat), { ssr: false });
+const QuickStatusPopover = dynamic(
+  () => import("./QuickStatusPopover").then((m) => m.QuickStatusPopover),
+  { ssr: false }
+);
+
+interface WorkspaceShellProps {
+  user: UserSummary;
+  initialTwoFA: boolean;
+  onLogout: () => void;
+}
+
+type MainTab = "chat" | "dm" | "doc" | "tasks" | "media" | "git" | "automations" | "roles" | "trash" | "admin";
+
+function readCachedLocalState(userId: string): Partial<UserWorkspaceStateDTO> | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(`nexus_ws_state_${userId}`);
+    if (!raw) return null;
+    return JSON.parse(raw) as Partial<UserWorkspaceStateDTO>;
+  } catch {
+    return null;
+  }
+}
+
+export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: WorkspaceShellProps) {
+  const [user, setUser] = useState<UserSummary>(initialUser);
+  const [twoFA, setTwoFA] = useState<boolean>(initialTwoFA);
+  const [allUsers, setAllUsers] = useState<UserSummary[]>([]);
+  const [groups, setGroups] = useState<WorkGroupSummary[]>([]);
+  const [permCatalog, setPermCatalog] = useState<PermissionDef[]>([]);
+  const [dms, setDms] = useState<ChannelDTO[]>([]);
+  const [activeGroupId, setActiveGroupId] = useState<string>(() => {
+    const cached = readCachedLocalState(initialUser.id);
+    return cached?.last_group_id || "";
+  });
+  const [pages, setPages] = useState<PageDTO[]>([]);
+  const [activePage, setActivePage] = useState<PageDTO | null>(null);
+  const [tasks, setTasks] = useState<TaskDTO[]>([]);
+  const [groupRoles, setGroupRoles] = useState<RoleDTO[]>([]);
+  const [groupMembers, setGroupMembers] = useState<MemberDTO[]>([]);
+  const [groupChannels, setGroupChannels] = useState<ChannelDTO[]>([]);
+  const [notifications, setNotifications] = useState<NotificationDTO[]>([]);
+  const [startupMode, setStartupMode] = useState<"last_visited" | "public_chat">(() => {
+    const cached = readCachedLocalState(initialUser.id);
+    return cached?.startup_mode === "public_chat" ? "public_chat" : "last_visited";
+  });
+  const [tab, setTab] = useState<MainTab>(() => {
+    const cached = readCachedLocalState(initialUser.id);
+    if (cached?.startup_mode === "public_chat") return "chat";
+    const t = cached?.last_tab as MainTab | undefined;
+    const valid: MainTab[] = ["chat", "dm", "doc", "tasks", "media", "git", "automations", "roles", "trash", "admin"];
+    return t && valid.includes(t) ? t : "chat";
+  });
+  const [selectedChatChannelId, setSelectedChatChannelId] = useState<string>(() => {
+    const cached = readCachedLocalState(initialUser.id);
+    return cached?.last_channel_id || "";
+  });
+  const channelByGroupRef = useRef<Record<string, string>>((() => {
+    const cached = readCachedLocalState(initialUser.id);
+    return cached?.channel_by_group || {};
+  })());
+  const stateHydratedRef = useRef(false);
+  const preferredPageIdRef = useRef<string>(readCachedLocalState(initialUser.id)?.last_page_id || "");
+  const [mediaTaskFilter, setMediaTaskFilter] = useState<string>("");
+  const [activeVoiceChannel, setActiveVoiceChannel] = useState<ChannelDTO | null>(null);
+  const [voiceRetrySignal, setVoiceRetrySignal] = useState(0);
+  const [speakingUserIds, setSpeakingUserIds] = useState<string[]>([]);
+  const [speakingSpectra, setSpeakingSpectra] = useState<Record<string, number[]>>({});
+  const activeVoiceChannelRef = useRef<ChannelDTO | null>(null);
+  const voiceStatusRef = useRef<"connecting" | "connected" | "error">("connecting");
+  useEffect(() => {
+    activeVoiceChannelRef.current = activeVoiceChannel;
+  }, [activeVoiceChannel]);
+  const handleJoinVoice = useCallback((ch: ChannelDTO) => {
+    if (activeVoiceChannelRef.current?.id === ch.id) {
+      if (voiceStatusRef.current === "error") {
+        setVoiceRetrySignal((n) => n + 1);
+      }
+      return;
+    }
+    voiceStatusRef.current = "connecting";
+    setVoiceRetrySignal(0);
+    setActiveVoiceChannel(ch);
+  }, []);
+  const handleVoiceStatusChange = useCallback((st: "connecting" | "connected" | "error") => {
+    voiceStatusRef.current = st;
+  }, []);
+  const handleVoiceDisconnected = useCallback(() => {
+    voiceStatusRef.current = "connecting";
+    setSpeakingUserIds([]);
+    setSpeakingSpectra({});
+    setActiveVoiceChannel(null);
+  }, []);
+  const handleSelfUserUpdated = useCallback((updated: UserSummary) => {
+    setUser(updated);
+    setAllUsers((prev) =>
+      prev.some((x) => x.id === updated.id)
+        ? prev.map((x) => (x.id === updated.id ? updated : x))
+        : [...prev, updated]
+    );
+  }, []);
+  const wsRef = useRef<WebSocket | null>(null);
+  const subscribedChannelsRef = useRef<Set<string>>(new Set());
+  const lastTypingSentRef = useRef<number>(0);
+  const [lastWsEvent, setLastWsEvent] = useState<{ type: string; channel_id?: string; payload?: unknown; seq: number } | null>(null);
+  const lastHandledWsSeqRef = useRef<number>(0);
+  const [dmTypingUsers, setDmTypingUsers] = useState<Record<string, number>>({});
+  const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
+  const [popupDmChannelId, setPopupDmChannelId] = useState<string>("");
+  const [popupDmMinimized, setPopupDmMinimized] = useState<boolean>(false);
+  const [dmToast, setDmToast] = useState<{
+    channelId: string;
+    authorName: string;
+    body: string;
+    createdAt: string;
+  } | null>(null);
+  const [showRightSideChat, setShowRightSideChat] = useState<boolean>(false);
+
+  const [showNewGroup, setShowNewGroup] = useState(false);
+  const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupVis, setNewGroupVis] = useState<"open" | "private">("open");
+  const [newGroupPack, setNewGroupPack] = useState<"" | "engineering" | "creative">("");
+
+  const [showGroupSettings, setShowGroupSettings] = useState(false);
+  const [editGroupName, setEditGroupName] = useState("");
+  const [editGroupDesc, setEditGroupDesc] = useState("");
+  const [editGroupVis, setEditGroupVis] = useState<"open" | "private">("open");
+
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [browserPushPerm, setBrowserPushPerm] = useState<string>("default");
+  const [showSecurity, setShowSecurity] = useState(false);
+  const [securityModalTab, setSecurityModalTab] = useState<"profile" | "appearance" | "security">("profile");
+  const [showStatusPopover, setShowStatusPopover] = useState(false);
+  const [collapsedSidebar, setCollapsedSidebar] = useState(false);
+  const [collapsedSections, setCollapsedSections] = useState<{
+    dm: boolean;
+    groups: boolean;
+    workspace: boolean;
+    docs: boolean;
+  }>({ dm: false, groups: false, workspace: false, docs: false });
+  const statusTriggerRef = useRef<HTMLButtonElement>(null);
+  const [inspectUserId, setInspectUserId] = useState<string>("");
+  const [showTemplateMenu, setShowTemplateMenu] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [paletteKind, setPaletteKind] = useState<string>("");
+  const [paletteSearching, setPaletteSearching] = useState(false);
+  const [paletteIndex, setPaletteIndex] = useState(0);
+  const [searchResults, setSearchResults] = useState<SearchResultDTO[]>([]);
+  const [chatJumpRequest, setChatJumpRequest] = useState<{
+    channelId?: string;
+    messageId: string;
+    seq: number;
+  } | null>(null);
+  const [taskFocusRequest, setTaskFocusRequest] = useState<{
+    issueId: string;
+    seq: number;
+  } | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(true);
+  const [workspaceError, setWorkspaceError] = useState("");
+  const [isOnline, setIsOnline] = useState(true);
+  const [redirectNotice, setRedirectNotice] = useState<{
+    kind: "redirect" | "error";
+    text: string;
+  } | null>(null);
+
+  async function loadWorkspace() {
+    setWorkspaceError("");
+    try {
+      const [wgRes, uRes, nRes, dmRes, stRes] = await Promise.all([
+        api.listWorkGroups(),
+        api.listUsers(),
+        api.listNotifications(),
+        api.listDMs().catch(() => ({ dms: [] as ChannelDTO[], online_user_ids: [] as string[] })),
+        api.getWorkspaceState().catch(() => ({ state: null as UserWorkspaceStateDTO | null, cache: "err" })),
+      ]);
+      setGroups(wgRes.work_groups);
+      setPermCatalog(wgRes.permission_catalog);
+      setAllUsers(uRes.users);
+      setNotifications(nRes.notifications);
+      setDms(dmRes.dms);
+      if (dmRes.online_user_ids && dmRes.online_user_ids.length > 0) {
+        setOnlineUserIds(new Set(dmRes.online_user_ids));
+      }
+
+      const saved = stRes.state;
+      if (saved && !stateHydratedRef.current) {
+        const mode = saved.startup_mode === "public_chat" ? "public_chat" : "last_visited";
+        setStartupMode(mode);
+        channelByGroupRef.current = saved.channel_by_group || {};
+        preferredPageIdRef.current = saved.last_page_id || "";
+
+        const validGroup =
+          saved.last_group_id && wgRes.work_groups.some((g) => g.id === saved.last_group_id)
+            ? saved.last_group_id
+            : wgRes.work_groups[0]?.id || "";
+        setActiveGroupId(validGroup);
+
+        const validTabs: MainTab[] = ["chat", "dm", "doc", "tasks", "media", "git", "automations", "roles", "trash", "admin"];
+        const resolvedTab: MainTab =
+          mode === "public_chat"
+            ? "chat"
+            : validTabs.includes(saved.last_tab as MainTab)
+              ? (saved.last_tab as MainTab)
+              : "chat";
+        if (resolvedTab === "admin" && !user.is_org_owner) {
+          setTab("chat");
+        } else {
+          setTab(resolvedTab);
+        }
+
+        if (resolvedTab === "dm") {
+          setSelectedChatChannelId(saved.last_channel_id || dmRes.dms[0]?.id || "");
+        } else if (mode === "last_visited" && validGroup) {
+          setSelectedChatChannelId(
+            channelByGroupRef.current[validGroup] || saved.last_channel_id || ""
+          );
+        } else {
+          setSelectedChatChannelId("");
+        }
+        stateHydratedRef.current = true;
+      } else if (!activeGroupId && wgRes.work_groups.length > 0) {
+        setActiveGroupId(wgRes.work_groups[0].id);
+        stateHydratedRef.current = true;
+      } else {
+        stateHydratedRef.current = true;
+      }
+    } catch (err) {
+      setWorkspaceError(
+        err instanceof Error ? err.message : "Failed to load workspace data from server."
+      );
+      throw err;
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }
+
+  async function loadGroupData(groupId: string, preferredPageId?: string) {
+    if (!groupId) return;
+    const [pRes, tRes, rRes, mRes, chRes] = await Promise.allSettled([
+      api.listPages(groupId),
+      api.listTasks(groupId),
+      api.listRoles(groupId),
+      api.listMembers(groupId),
+      api.listChannels(groupId),
+    ]);
+    const loadedPages = pRes.status === "fulfilled" ? pRes.value.pages : [];
+    const loadedTasks = tRes.status === "fulfilled" ? tRes.value.tasks : [];
+    setPages(loadedPages);
+    setTasks(loadedTasks);
+    setGroupRoles(rRes.status === "fulfilled" ? rRes.value.roles : []);
+    setGroupMembers(mRes.status === "fulfilled" ? mRes.value.members : []);
+    setGroupChannels(chRes.status === "fulfilled" ? chRes.value.channels : []);
+    if (chRes.status === "fulfilled" && chRes.value.online_user_ids?.length > 0) {
+      setOnlineUserIds(new Set(chRes.value.online_user_ids));
+    }
+    const targetPageId = preferredPageId || (preferredPageIdRef.current && loadedPages.some((p) => p.id === preferredPageIdRef.current) ? preferredPageIdRef.current : loadedPages[0]?.id);
+    if (targetPageId) {
+      try {
+        const full = await api.getPage(groupId, targetPageId);
+        setActivePage(full.page);
+      } catch {
+        setActivePage(null);
+      }
+    } else {
+      setActivePage(null);
+    }
+  }
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      try {
+        setCollapsedSidebar(window.localStorage.getItem("ow_sidebar_collapsed") === "1");
+      } catch {
+        // ignore storage errors
+      }
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      }
+      if ("Notification" in window) {
+        setBrowserPushPerm(Notification.permission);
+      }
+      setIsOnline(window.navigator.onLine);
+
+      const url = new URL(window.location.href);
+      const gdriveStatus = url.searchParams.get("gdrive");
+      const redirectErr = url.searchParams.get("oauth_error") || url.searchParams.get("error");
+      if (gdriveStatus === "connected") {
+        setRedirectNotice({
+          kind: "redirect",
+          text: "Google Drive connected to OpenWork. Cloud files can now be attached in Chat & Media.",
+        });
+        url.searchParams.delete("gdrive");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+      } else if (redirectErr) {
+        setRedirectNotice({
+          kind: "error",
+          text: redirectErr,
+        });
+        url.searchParams.delete("oauth_error");
+        url.searchParams.delete("error");
+        window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+      }
+    }
+    const handleOnline = () => {
+      setIsOnline(true);
+      loadWorkspace().catch(() => {});
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", handleOnline);
+      window.addEventListener("offline", handleOffline);
+    }
+
+    loadWorkspace().catch(() => {});
+    // Fallback poll every 2 minutes; real-time reminders & mentions arrive immediately via WebSocket.
+    const timer = setInterval(() => {
+      api.listNotifications().then((r) => setNotifications(r.notifications)).catch(() => {});
+    }, 120000);
+    return () => {
+      clearInterval(timer);
+      if (typeof window !== "undefined") {
+        window.removeEventListener("online", handleOnline);
+        window.removeEventListener("offline", handleOffline);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keep DM unread badges and previews synchronized across the entire workspace
+  useEffect(() => {
+    if (!lastWsEvent || lastWsEvent.seq === lastHandledWsSeqRef.current) return;
+    lastHandledWsSeqRef.current = lastWsEvent.seq;
+    if (lastWsEvent.type === "presence.updated" && lastWsEvent.payload) {
+      const p = lastWsEvent.payload as { user_id: string; online: boolean };
+      setOnlineUserIds((prev) => {
+        const next = new Set(prev);
+        if (p.online) next.add(p.user_id);
+        else next.delete(p.user_id);
+        return next;
+      });
+    } else if (lastWsEvent.type === "channel.created" && lastWsEvent.payload) {
+      const ch = lastWsEvent.payload as ChannelDTO;
+      if (ch.work_group_id === activeGroupId) {
+        setGroupChannels((prev) => (prev.some((c) => c.id === ch.id) ? prev : [...prev, ch]));
+      }
+    } else if (lastWsEvent.type === "channel.updated" && lastWsEvent.payload) {
+      const ch = lastWsEvent.payload as ChannelDTO;
+      if (ch.work_group_id === activeGroupId) {
+        setGroupChannels((prev) =>
+          prev.some((c) => c.id === ch.id) ? prev.map((c) => (c.id === ch.id ? { ...c, ...ch } : c)) : [...prev, ch]
+        );
+      }
+      setActiveVoiceChannel((cur) => (cur && cur.id === ch.id ? { ...cur, ...ch } : cur));
+    } else if (lastWsEvent.type === "user.profile_updated" && lastWsEvent.payload) {
+      const updatedUser = lastWsEvent.payload as UserSummary;
+      setAllUsers((prev) =>
+        prev.some((u) => u.id === updatedUser.id)
+          ? prev.map((u) => (u.id === updatedUser.id ? updatedUser : u))
+          : [...prev, updatedUser]
+      );
+      if (updatedUser.id === user.id) {
+        setUser(updatedUser);
+      }
+    } else if (lastWsEvent.type === "channel.deleted" && lastWsEvent.payload) {
+      const p = lastWsEvent.payload as { id: string; work_group_id?: string };
+      setGroupChannels((prev) => prev.filter((c) => c.id !== p.id));
+      if (selectedChatChannelId === p.id) {
+        setSelectedChatChannelId("");
+      }
+      if (activeVoiceChannel?.id === p.id) {
+        handleVoiceDisconnected();
+      }
+    } else if (lastWsEvent.type === "dm.created" && lastWsEvent.payload) {
+      const dm = lastWsEvent.payload as ChannelDTO;
+      setDms((prev) => (prev.some((d) => d.id === dm.id) ? prev : [dm, ...prev]));
+    } else if (lastWsEvent.type === "dm.message" && lastWsEvent.payload) {
+      const msg = lastWsEvent.payload as {
+        channel_id: string;
+        author_id: string | null;
+        author_name: string;
+        body: string;
+        created_at: string;
+      };
+      const isViewingFullDM = tab === "dm" && selectedChatChannelId === msg.channel_id;
+      const isViewingPopupDM = popupDmChannelId === msg.channel_id && !popupDmMinimized;
+      const isViewingThisDM = isViewingFullDM || isViewingPopupDM;
+      const fromSelf = msg.author_id === user.id;
+      if (!isViewingThisDM && !fromSelf) {
+        setDmToast({
+          channelId: msg.channel_id,
+          authorName: msg.author_name || "Teammate",
+          body: msg.body,
+          createdAt: msg.created_at,
+        });
+      }
+      if (msg.channel_id && msg.author_id) {
+        const key = `${msg.channel_id}:${msg.author_id}`;
+        setDmTypingUsers((prev) => {
+          if (!prev[key]) return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      }
+      setDms((prev) => {
+        const hit = prev.find((d) => d.id === msg.channel_id);
+        if (!hit) {
+          api.listDMs().then((r) => setDms(r.dms)).catch(() => {});
+          return prev;
+        }
+        const updated: ChannelDTO = {
+          ...hit,
+          last_message_body: msg.body,
+          last_message_author: msg.author_name,
+          last_message_at: msg.created_at,
+          unread_count: isViewingThisDM || fromSelf ? 0 : (hit.unread_count || 0) + 1,
+        };
+        return [updated, ...prev.filter((d) => d.id !== msg.channel_id)];
+      });
+    } else if (lastWsEvent.type === "dm.typing" && lastWsEvent.payload) {
+      const p = lastWsEvent.payload as { channel_id: string; user_id: string; is_typing?: boolean };
+      if (p.channel_id && p.user_id && p.user_id !== user.id) {
+        const key = `${p.channel_id}:${p.user_id}`;
+        setDmTypingUsers((prev) => {
+          if (p.is_typing === false) {
+            if (!prev[key]) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          }
+          return { ...prev, [key]: Date.now() + 3500 };
+        });
+      }
+    }
+  }, [
+    lastWsEvent,
+    tab,
+    selectedChatChannelId,
+    popupDmChannelId,
+    popupDmMinimized,
+    user.id,
+    activeGroupId,
+    activeVoiceChannel?.id,
+    handleVoiceDisconnected,
+  ]);
+
+  useEffect(() => {
+    if (!dmToast) return;
+    const t = setTimeout(() => setDmToast(null), 8000);
+    return () => clearTimeout(t);
+  }, [dmToast]);
+
+  useEffect(() => {
+    if (Object.keys(dmTypingUsers).length === 0) return;
+    const timer = setInterval(() => {
+      const now = Date.now();
+      setDmTypingUsers((prev) => {
+        const next: Record<string, number> = {};
+        let changed = false;
+        for (const [k, exp] of Object.entries(prev)) {
+          if (exp > now) next[k] = exp;
+          else changed = true;
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [dmTypingUsers]);
+
+  // Persist user's last visited view to fast server cache + Postgres + localStorage
+  useEffect(() => {
+    if (!stateHydratedRef.current) return;
+    const payload: UserWorkspaceStateDTO = {
+      last_group_id: activeGroupId || null,
+      last_tab: tab,
+      last_channel_id: selectedChatChannelId || null,
+      last_page_id: activePage?.id || preferredPageIdRef.current || null,
+      startup_mode: startupMode,
+      channel_by_group: channelByGroupRef.current,
+    };
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(`nexus_ws_state_${user.id}`, JSON.stringify(payload));
+      } catch {
+        // ignore storage quota
+      }
+    }
+    const timer = setTimeout(() => {
+      api.saveWorkspaceState(payload).catch(() => {});
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [user.id, activeGroupId, tab, selectedChatChannelId, activePage?.id, startupMode]);
+
+  // Push incoming WebSocket notification.created events straight into the Inbox badge & optional Desktop Push
+  useEffect(() => {
+    if (lastWsEvent?.type === "notification.created" && lastWsEvent.payload) {
+      const notif = lastWsEvent.payload as NotificationDTO;
+      setNotifications((prev) => (prev.some((n) => n.id === notif.id) ? prev : [notif, ...prev]));
+      if (typeof window !== "undefined" && "Notification" in window && Notification.permission === "granted" && document.hidden) {
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker.ready
+            .then((reg) => reg.showNotification(notif.title, { body: notif.body, icon: "/icon.svg" }))
+            .catch(() => new Notification(notif.title, { body: notif.body }));
+        } else {
+          new Notification(notif.title, { body: notif.body });
+        }
+      }
+    }
+  }, [lastWsEvent]);
+
+  // Persistent WebSocket connection with automatic reconnect for chat, typing, presence & voice rosters
+  useEffect(() => {
+    let closed = false;
+    let seq = 0;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function connectWS() {
+      if (closed) return;
+      const ws = new WebSocket(buildWebSocketURL());
+      wsRef.current = ws;
+      ws.onopen = () => {
+        subscribedChannelsRef.current.forEach((chId) => {
+          ws.send(JSON.stringify({ action: "subscribe", channel_id: chId }));
+        });
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data) as { type: string; channel_id?: string; payload?: unknown };
+          seq += 1;
+          setLastWsEvent({ ...msg, seq });
+        } catch {
+          // ignore malformed packet
+        }
+      };
+      ws.onclose = () => {
+        if (!closed) {
+          retryTimer = setTimeout(async () => {
+            await tryRefreshSession().catch(() => {});
+            connectWS();
+          }, 3000);
+        }
+      };
+    }
+
+    connectWS();
+    return () => {
+      closed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      wsRef.current?.close();
+    };
+  }, [user.id]);
+
+  const subscribeChannelWS = useCallback((channelId: string) => {
+    if (!channelId) return;
+    subscribedChannelsRef.current.add(channelId);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ action: "subscribe", channel_id: channelId }));
+    }
+  }, []);
+
+  const lastTypingChannelRef = useRef<string>("");
+
+  const sendTypingWS = useCallback((channelId: string) => {
+    if (!channelId) return;
+    const now = Date.now();
+    if (lastTypingChannelRef.current === channelId && now - lastTypingSentRef.current < 1400) return;
+    lastTypingChannelRef.current = channelId;
+    lastTypingSentRef.current = now;
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ action: "typing", channel_id: channelId }));
+    }
+  }, []);
+
+  const stopTypingWS = useCallback((channelId: string) => {
+    if (!channelId) return;
+    if (lastTypingChannelRef.current === channelId) {
+      lastTypingSentRef.current = 0;
+    }
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ action: "stop_typing", channel_id: channelId }));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeGroupId) {
+      setMediaTaskFilter("");
+      setShowTemplateMenu(false);
+      loadGroupData(activeGroupId).catch(() => {});
+    }
+  }, [activeGroupId]);
+
+  function toggleSidebarCollapsed() {
+    setCollapsedSidebar((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("ow_sidebar_collapsed", next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }
+
+  function toggleSidebarSection(key: "dm" | "groups" | "workspace" | "docs") {
+    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setShowPalette((v) => !v);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        toggleSidebarCollapsed();
+      } else if (e.key === "Escape") {
+        setShowPalette(false);
+        setShowNotifications(false);
+        setShowTemplateMenu(false);
+        setMobileMenuOpen(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // Debounced global Ctrl+K full-text search across messages, docs, spreadsheets, issues, files, people, and repos
+  useEffect(() => {
+    if (!showPalette) return;
+    const q = paletteQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      setPaletteSearching(false);
+      setPaletteIndex(0);
+      return;
+    }
+    let cancelled = false;
+    setPaletteSearching(true);
+    const t = setTimeout(() => {
+      api
+        .search(q, paletteKind || undefined)
+        .then((r) => {
+          if (!cancelled) {
+            setSearchResults(r.results);
+            setPaletteIndex(0);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) setPaletteSearching(false);
+        });
+    }, 180);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [paletteQuery, paletteKind, showPalette]);
+
+  const activeGroup = groups.find((g) => g.id === activeGroupId);
+  const perms = activeGroup?.effective_permissions ?? 0;
+  const canManageGroup = hasPerm(perms, PERM.MANAGE_GROUP, user.is_org_owner);
+  const canEditDocs = hasPerm(perms, PERM.EDIT_DOCS, user.is_org_owner);
+  const canManageTasks = hasPerm(perms, PERM.MANAGE_TASKS, user.is_org_owner);
+  const canViewAssets = hasPerm(perms, PERM.VIEW_ASSETS, user.is_org_owner);
+  const canAttachFiles = hasPerm(perms, PERM.ATTACH_FILES, user.is_org_owner);
+  const canEditAssets = hasPerm(perms, PERM.EDIT_ASSETS, user.is_org_owner);
+  const canSendMessages = hasPerm(perms, PERM.SEND_MESSAGES, user.is_org_owner);
+  const myGroupMember = groupMembers.find((m) => m.user_id === user.id);
+  const myRoleName = activeGroup?.role_name || myGroupMember?.role_name || "";
+  const myRoleColor = activeGroup?.role_color || myGroupMember?.role_color || "#6366f1";
+  const myRolePosition = activeGroup?.role_position ?? myGroupMember?.role_position ?? 0;
+  const canVoiceConnect = hasPerm(perms, PERM.VOICE_CONNECT, user.is_org_owner);
+  const canGitRead = hasPerm(perms, PERM.GIT_READ, user.is_org_owner);
+  const canGitMaintain = hasPerm(perms, PERM.GIT_MAINTAIN, user.is_org_owner);
+  const canManageRoles = hasPerm(perms, PERM.MANAGE_ROLES, user.is_org_owner);
+  const canManageUsers = hasPerm(perms, PERM.MANAGE_USERS, user.is_org_owner);
+
+  const { resetAutoStatus } = usePresenceAutomation({
+    user,
+    inCall: Boolean(activeVoiceChannel),
+    callRoomName: activeVoiceChannel?.name,
+    onUserUpdated: handleSelfUserUpdated,
+  });
+
+  const presencePrefs = mergePresenceSettings(user.presence_settings, user.accent_color);
+  const selfStatusMeta = getStatusMeta(user.status, presencePrefs);
+  const selfAutoLabel = formatStatusSourceLabel(user.status_source);
+  const activeBadgeStyle: React.CSSProperties = {
+    backgroundColor: presencePrefs.active_color,
+    color: getContrastTextHex(presencePrefs.active_color),
+  };
+  const navHighlightStyle = (isActive: boolean): React.CSSProperties =>
+    isActive
+      ? {
+          backgroundColor: `${presencePrefs.active_color}22`,
+          borderColor: `${presencePrefs.active_color}55`,
+          color: "#ffffff",
+        }
+      : {
+          color: presencePrefs.inactive_color,
+        };
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement.style;
+    root.setProperty("--ow-active", presencePrefs.active_color);
+    root.setProperty("--ow-inactive", presencePrefs.inactive_color);
+    root.setProperty("--ow-accent", user.accent_color || "#6366f1");
+    root.setProperty("--ow-banner", user.banner_color || "#18181b");
+  }, [
+    presencePrefs.active_color,
+    presencePrefs.inactive_color,
+    user.accent_color,
+    user.banner_color,
+  ]);
+
+  async function handleStartDMWithUser(targetUserIds: string[], openAsPopup = true) {
+    if (targetUserIds.length === 0) return;
+    try {
+      const res = await api.startDM(targetUserIds);
+      const dmRes = await api.listDMs();
+      setDms(dmRes.dms);
+      setMobileMenuOpen(false);
+      if (openAsPopup && tab !== "dm") {
+        setPopupDmChannelId(res.channel_id);
+        setPopupDmMinimized(false);
+      } else {
+        setSelectedChatChannelId(res.channel_id);
+        setTab("dm");
+      }
+    } catch {
+      setTab("dm");
+    }
+  }
+
+  function dmDisplayName(dm: ChannelDTO): string {
+    if (dm.name && dm.name !== "Direct Message") return dm.name;
+    const others = (dm.dm_user_ids || [])
+      .filter((id) => id !== user.id)
+      .map((id) => allUsers.find((u) => u.id === id)?.display_name || "Teammate");
+    return others.join(", ") || "Saved Notes";
+  }
+
+  const totalUnreadDMs = dms.reduce((sum, d) => sum + (d.unread_count || 0), 0);
+
+  async function handleCreateGroup(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newGroupName.trim()) return;
+    const res = await api.createWorkGroup({
+      name: newGroupName.trim(),
+      visibility: newGroupVis,
+      starter_pack: newGroupPack,
+    });
+    setNewGroupName("");
+    setNewGroupPack("");
+    setShowNewGroup(false);
+    await loadWorkspace();
+    setActiveGroupId(res.work_group.id);
+    setSelectedChatChannelId("");
+    setTab("chat");
+  }
+
+  function openGroupSettingsModal() {
+    if (!activeGroup) return;
+    setEditGroupName(activeGroup.name);
+    setEditGroupDesc(activeGroup.description);
+    setEditGroupVis(activeGroup.visibility);
+    setShowGroupSettings(true);
+  }
+
+  async function handleSaveGroupSettings(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeGroup) return;
+    await api.updateWorkGroup(activeGroup.id, {
+      name: editGroupName.trim(),
+      description: editGroupDesc,
+      visibility: editGroupVis,
+    });
+    setShowGroupSettings(false);
+    await loadWorkspace();
+  }
+
+  async function handleArchiveGroup() {
+    if (!activeGroup) return;
+    await api.updateWorkGroup(activeGroup.id, { archive: true });
+    setShowGroupSettings(false);
+    const remaining = groups.filter((g) => g.id !== activeGroup.id);
+    setGroups(remaining);
+    setActiveGroupId(remaining[0]?.id || "");
+  }
+
+  async function openPage(pageId: string) {
+    if (!activeGroupId) return;
+    const res = await api.getPage(activeGroupId, pageId);
+    setActivePage(res.page);
+    setTab("doc");
+  }
+
+  async function handleCreatePage(parentId: string | null = null, docType: "doc" | "sheet" = "doc") {
+    if (!activeGroupId) return;
+    const isSheet = docType === "sheet";
+    const res = await api.createPage(activeGroupId, {
+      title: isSheet ? "Untitled Sheet" : parentId ? "Sub-page" : "Untitled Page",
+      icon: isSheet ? "sheet" : "doc",
+      parent_id: parentId,
+      doc_type: docType,
+    });
+    setPages((prev) => [res.page, ...prev]);
+    setActivePage(res.page);
+    setTab("doc");
+  }
+
+  async function handleCreateStarterTemplate(kind: "sprint" | "shoot" | "postmortem") {
+    if (!activeGroupId) return;
+    setShowTemplateMenu(false);
+    const templates = {
+      sprint: {
+        title: "Sprint Planning & Kickoff",
+        icon: "rocket",
+        content_json: {
+          type: "doc",
+          content: [
+            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Sprint Goals & Deliverables" }] },
+            { type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Confirm engineering #TASK priorities" }] }] }] },
+            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Risks & Blockers" }] },
+            { type: "paragraph", content: [{ type: "text", text: "List cross-team dependencies here..." }] },
+          ],
+        },
+      },
+      shoot: {
+        title: "Video Shoot & Review Checklist",
+        icon: "film",
+        content_json: {
+          type: "doc",
+          content: [
+            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Pre-Production & Upload Steps" }] },
+            { type: "taskList", content: [
+              { type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Upload raw cut v1 to Media Hub" }] }] },
+              { type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Generate Client Review link with expiry" }] }] },
+            ] },
+          ],
+        },
+      },
+      postmortem: {
+        title: "Engineering Bug & Incident Postmortem",
+        icon: "wrench",
+        content_json: {
+          type: "doc",
+          content: [
+            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Root Cause Summary" }] },
+            { type: "paragraph", content: [{ type: "text", text: "Commit SHA / PR # and impact window..." }] },
+            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Action Items" }] },
+            { type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Add regression test coverage" }] }] }] },
+          ],
+        },
+      },
+    } as const;
+    const tpl = templates[kind];
+    const res = await api.createPage(activeGroupId, {
+      title: tpl.title,
+      icon: tpl.icon,
+      doc_type: "doc",
+      content_json: tpl.content_json,
+    });
+    setPages((prev) => [res.page, ...prev]);
+    setActivePage(res.page);
+    setTab("doc");
+  }
+
+  async function requestDesktopPush() {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    const perm = await Notification.requestPermission();
+    setBrowserPushPerm(perm);
+  }
+
+  async function markAllRead() {
+    await api.markNotificationRead("all");
+    setNotifications((prev) => prev.map((n) => ({ ...n, read_at: new Date().toISOString() })));
+  }
+
+  async function handleNotificationClick(n: NotificationDTO) {
+    if (!n.read_at) {
+      await api.markNotificationRead(n.id).catch(() => {});
+      setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, read_at: new Date().toISOString() } : item)));
+    }
+    const groupMatch = n.link.match(/\/groups\/([^/]+)\/(tasks|media|git)/);
+    const channelMatch = n.link.match(/^\/channels\/([^/]+)/);
+    if (groupMatch?.[1]) {
+      setActiveGroupId(groupMatch[1]);
+      setTab(groupMatch[2] === "media" ? "media" : groupMatch[2] === "git" ? "git" : "tasks");
+    } else if (channelMatch?.[1]) {
+      const chId = channelMatch[1];
+      setSelectedChatChannelId(chId);
+      setTab(dms.some((d) => d.id === chId) ? "dm" : "chat");
+    } else if (n.link.startsWith("/channels/")) {
+      setTab("chat");
+    }
+    setShowNotifications(false);
+  }
+
+  async function handlePaletteSelect(hit: SearchResultDTO) {
+    setShowPalette(false);
+    setPaletteQuery("");
+    setMobileMenuOpen(false);
+    setMediaTaskFilter("");
+    if (hit.kind === "user") {
+      await handleStartDMWithUser([hit.id], true);
+      return;
+    }
+    if (hit.kind === "message") {
+      if (hit.channel_kind === "dm") {
+        if (hit.channel_id) setSelectedChatChannelId(hit.channel_id);
+        setChatJumpRequest({ channelId: hit.channel_id, messageId: hit.id, seq: Date.now() });
+        setTab("dm");
+        return;
+      }
+      if (hit.work_group_id && hit.channel_id) {
+        channelByGroupRef.current = {
+          ...channelByGroupRef.current,
+          [hit.work_group_id]: hit.channel_id,
+        };
+        setSelectedChatChannelId(hit.channel_id);
+      }
+      if (hit.work_group_id && hit.work_group_id !== activeGroupId) {
+        setActiveGroupId(hit.work_group_id);
+      }
+      setChatJumpRequest({ channelId: hit.channel_id, messageId: hit.id, seq: Date.now() });
+      setTab("chat");
+      return;
+    }
+    if (hit.kind === "channel") {
+      const targetChannelId = hit.channel_id || hit.id;
+      if (hit.work_group_id) {
+        channelByGroupRef.current = {
+          ...channelByGroupRef.current,
+          [hit.work_group_id]: targetChannelId,
+        };
+      }
+      setSelectedChatChannelId(targetChannelId);
+      if (hit.work_group_id && hit.work_group_id !== activeGroupId) {
+        setActiveGroupId(hit.work_group_id);
+      }
+      setTab("chat");
+      return;
+    }
+    if (hit.kind === "task") {
+      if (hit.work_group_id && hit.work_group_id !== activeGroupId) {
+        setActiveGroupId(hit.work_group_id);
+      }
+      setTaskFocusRequest({ issueId: hit.id, seq: Date.now() });
+      setTab("tasks");
+      return;
+    }
+    if (hit.work_group_id && hit.work_group_id !== activeGroupId) {
+      setActiveGroupId(hit.work_group_id);
+      if (hit.kind === "page") {
+        await loadGroupData(hit.work_group_id, hit.id);
+        setTab("doc");
+        return;
+      }
+    }
+    if (hit.kind === "page") {
+      await openPage(hit.id);
+    } else if (hit.kind === "asset") {
+      setTab("media");
+    } else if (hit.kind === "git_repo") {
+      setTab("git");
+    } else {
+      setTab("doc");
+    }
+  }
+
+  // Recursive page tree renderer
+  function renderPageTree(parentId: string | null, depth: number, visited = new Set<string>()): React.ReactNode {
+    const children = pages.filter((p) => (p.parent_id || null) === parentId);
+    return children.map((p) => {
+      if (visited.has(p.id)) return null;
+      const nextVisited = new Set(visited);
+      nextVisited.add(p.id);
+      const hasKids = pages.some((c) => c.parent_id === p.id);
+      return (
+        <div key={p.id}>
+            <div
+              className={`group flex items-center justify-between rounded-xl pr-1.5 transition ${
+                tab === "doc" && activePage?.id === p.id
+                  ? "bg-white/[0.09] text-white font-semibold"
+                  : "text-zinc-300 hover:bg-zinc-800/60 hover:text-white"
+              }`}
+              style={{ paddingLeft: `${10 + depth * 12}px` }}
+            >
+              <button onClick={() => openPage(p.id)} className="flex-1 flex items-center gap-2 py-2 text-[13px] text-left min-w-0">
+                {hasKids && <ChevronRight className="w-3.5 h-3.5 shrink-0 text-zinc-400 rotate-90" />}
+                <PageIcon icon={p.icon} docType={p.doc_type} className="w-4 h-4 shrink-0" />
+                <span className="truncate">{p.title}</span>
+              </button>
+              {canEditDocs && depth < 3 && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleCreatePage(p.id);
+                  }}
+                  aria-label={`Add sub-page under ${p.title}`}
+                  title="Add sub-page"
+                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-zinc-700 text-zinc-400 hover:text-white transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          {renderPageTree(p.id, depth + 1, nextVisited)}
+        </div>
+      );
+    });
+  }
+
+  const unreadCount = notifications.filter((n) => !n.read_at).length;
+
+  return (
+    <div className="h-screen flex bg-zinc-950 text-zinc-100 overflow-hidden relative">
+      {mobileMenuOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/60 md:hidden"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      )}
+      {/* Left Sidebar (Notion + Discord Hybrid, collapsible desktop rail + responsive drawer on mobile PWA) */}
+      <aside
+        aria-label="OpenWork Workspace Sidebar"
+        className={`fixed inset-y-0 left-0 z-40 shrink-0 border-r border-zinc-800/85 bg-[#0b0b0e] md:bg-[#0d0d11]/95 backdrop-blur-md flex flex-col transition-all duration-200 md:static md:translate-x-0 ${
+          collapsedSidebar ? "w-[280px] md:w-[76px]" : "w-[280px] md:w-[276px] lg:w-[292px]"
+        } ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}
+      >
+        {/* Workspace Header */}
+        <div
+          className={`border-b border-zinc-800/80 flex items-center ${
+            collapsedSidebar ? "md:flex-col md:gap-2 px-4 md:px-2 py-3.5 justify-between" : "px-4 py-3.5 justify-between gap-2"
+          }`}
+        >
+          <div className={`flex items-center gap-3 min-w-0 ${collapsedSidebar ? "md:justify-center" : ""}`}>
+            <OpenWorkLogo size={32} />
+            <div className={collapsedSidebar ? "md:hidden min-w-0" : "min-w-0"}>
+              <p className="text-[15px] font-bold tracking-tight leading-none text-white">OpenWork</p>
+              <p className="text-xs text-zinc-300 mt-1 truncate max-w-[125px]">
+                {activeGroup?.name || "Workspace"}
+              </p>
+            </div>
+          </div>
+
+          <div
+            className={`flex items-center gap-1 relative ${
+              collapsedSidebar ? "md:flex-col md:w-full md:items-center" : ""
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => setShowPalette(true)}
+              title="Quick Search (Ctrl+K)"
+              aria-label="Quick Search (Ctrl+K)"
+              className="p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800/85 text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowNotifications((v) => !v)}
+              title="Notifications & Reminders"
+              aria-label={`Notifications and reminders${unreadCount > 0 ? `, ${unreadCount} unread` : ""}`}
+              aria-expanded={showNotifications}
+              className="relative p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800/85 text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span
+                  style={activeBadgeStyle}
+                  className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] rounded-full text-[10px] font-bold flex items-center justify-center px-1 shadow"
+                >
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={toggleSidebarCollapsed}
+              title={collapsedSidebar ? "Expand Sidebar (Ctrl+B)" : "Collapse Sidebar (Ctrl+B)"}
+              aria-label={collapsedSidebar ? "Expand Sidebar" : "Collapse Sidebar"}
+              aria-expanded={!collapsedSidebar}
+              className="hidden md:inline-flex p-2 min-h-[36px] min-w-[36px] items-center justify-center rounded-xl hover:bg-zinc-800/85 text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            >
+              {collapsedSidebar ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-label="Close Sidebar"
+              className="md:hidden p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800/85 text-zinc-300 hover:text-white transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            {showNotifications && (
+              <div className="absolute left-0 top-11 z-40 w-80 rounded-2xl border border-zinc-700/90 bg-zinc-900 shadow-2xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+                  <span className="text-xs font-semibold text-white">Inbox &amp; Reminders</span>
+                  <div className="flex items-center gap-2">
+                    {browserPushPerm === "default" && (
+                      <button onClick={requestDesktopPush} className="text-[11px] text-amber-300 hover:underline">
+                        Enable Alerts
+                      </button>
+                    )}
+                    {unreadCount > 0 && (
+                      <button onClick={markAllRead} className="text-[11px] text-indigo-300 hover:underline">
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="max-h-72 overflow-y-auto ow-scroll-gutter space-y-1.5">
+                  {notifications.length === 0 && <p className="text-xs text-zinc-400 py-4 text-center">No notifications yet.</p>}
+                  {notifications.map((n) => (
+                    <button
+                      key={n.id}
+                      onClick={() => handleNotificationClick(n)}
+                      className={`w-full text-left rounded-xl p-2.5 text-xs border transition ${
+                        n.read_at
+                          ? "border-zinc-800/70 bg-zinc-950/50 text-zinc-300 hover:bg-zinc-900"
+                          : "border-indigo-500/35 bg-indigo-500/10 text-zinc-100 hover:bg-indigo-500/20"
+                      }`}
+                    >
+                      <p className="font-semibold">{n.title}</p>
+                      <p className="text-[11px] text-zinc-300/85 mt-0.5">{n.body}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Scrollable Navigation */}
+        <nav
+          aria-label="Workspace Navigation"
+          className={`flex-1 overflow-y-auto ow-scroll-gutter ${
+            collapsedSidebar ? "px-3.5 md:px-2 py-4 space-y-5" : "px-3.5 py-4 space-y-5"
+          }`}
+        >
+          {collapsedSidebar ? (
+            <div className="hidden md:flex flex-col items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!dms.some((d) => d.id === selectedChatChannelId)) {
+                    setSelectedChatChannelId(dms[0]?.id || "");
+                  }
+                  setTab("dm");
+                }}
+                aria-current={tab === "dm" ? "page" : undefined}
+                aria-label={`Direct Messages (${totalUnreadDMs} unread)`}
+                title={`Direct Messages (${dms.length})`}
+                style={navHighlightStyle(tab === "dm")}
+                className="relative w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              >
+                <MessageCircle className="w-5 h-5 text-sky-400" />
+                {totalUnreadDMs > 0 && (
+                  <span
+                    style={activeBadgeStyle}
+                    className="absolute -top-1 -right-1 min-w-[18px] h-[18px] rounded-full text-[10px] font-bold flex items-center justify-center px-1"
+                  >
+                    {totalUnreadDMs > 9 ? "9+" : totalUnreadDMs}
+                  </span>
+                )}
+              </button>
+
+              <div className="w-8 h-px bg-zinc-800 my-1" />
+
+              {groups.map((g) => {
+                const isActive = g.id === activeGroupId;
+                return (
+                  <button
+                    key={g.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveGroupId(g.id);
+                      setSelectedChatChannelId(channelByGroupRef.current[g.id] || "");
+                      setTab("chat");
+                    }}
+                    title={`${g.name}${g.visibility === "private" ? " (Private)" : ""}`}
+                    aria-label={`Switch to ${g.name}`}
+                    style={navHighlightStyle(isActive)}
+                    className={`w-12 h-11 rounded-xl border text-xs font-bold flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                      isActive ? "border-white/25 text-white" : "border-zinc-800/80 text-zinc-300"
+                    }`}
+                  >
+                    {g.name.slice(0, 2).toUpperCase()}
+                  </button>
+                );
+              })}
+
+              {activeGroup && (
+                <>
+                  <div className="w-8 h-px bg-zinc-800 my-1" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedChatChannelId(channelByGroupRef.current[activeGroup.id] || "");
+                      setTab("chat");
+                    }}
+                    aria-current={tab === "chat" ? "page" : undefined}
+                    title="Channels & Voice"
+                    aria-label="Channels & Voice"
+                    style={navHighlightStyle(tab === "chat")}
+                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  >
+                    <MessageSquare className="w-5 h-5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("tasks")}
+                    aria-current={tab === "tasks" ? "page" : undefined}
+                    title={`Issues & Jira Board (${tasks.length})`}
+                    aria-label="Issues & Jira Board"
+                    style={navHighlightStyle(tab === "tasks")}
+                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  >
+                    <CheckSquare className="w-5 h-5 text-emerald-400" />
+                  </button>
+                  {(canViewAssets || canAttachFiles || canEditAssets) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMediaTaskFilter("");
+                        setTab("media");
+                      }}
+                      aria-current={tab === "media" ? "page" : undefined}
+                      title="Media, Video & Files"
+                      aria-label="Media, Video & Files"
+                      style={navHighlightStyle(tab === "media")}
+                      className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <Film className="w-5 h-5 text-pink-400" />
+                    </button>
+                  )}
+                  {canGitRead && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("git")}
+                      aria-current={tab === "git" ? "page" : undefined}
+                      title="Git & Repos"
+                      aria-label="Git & Repos"
+                      style={navHighlightStyle(tab === "git")}
+                      className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <GitBranch className="w-5 h-5 text-amber-400" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setTab("roles")}
+                    aria-current={tab === "roles" ? "page" : undefined}
+                    title="Roles & Members"
+                    aria-label="Roles & Members"
+                    style={navHighlightStyle(tab === "roles")}
+                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  >
+                    <Users className="w-5 h-5 text-sky-400" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("trash")}
+                    aria-current={tab === "trash" ? "page" : undefined}
+                    title="30-Day Trash"
+                    aria-label="30-Day Trash"
+                    style={navHighlightStyle(tab === "trash")}
+                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  >
+                    <Trash2 className="w-5 h-5 text-zinc-300" />
+                  </button>
+                </>
+              )}
+
+              {user.is_org_owner && (
+                <button
+                  type="button"
+                  onClick={() => setTab("admin")}
+                  aria-current={tab === "admin" ? "page" : undefined}
+                  title="Owner Admin & Audit"
+                  aria-label="Owner Admin & Audit"
+                  className={`w-12 h-11 rounded-xl border flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                    tab === "admin"
+                      ? "border-amber-500/50 bg-amber-500/20 text-amber-200"
+                      : "border-transparent text-zinc-300 hover:bg-zinc-800/80"
+                  }`}
+                >
+                  <ShieldAlert className="w-5 h-5 text-amber-400" />
+                </button>
+              )}
+            </div>
+          ) : null}
+
+          <div className={collapsedSidebar ? "md:hidden space-y-5" : "space-y-5"}>
+          {/* Direct Messages (Company-wide 1-on-1 & Group DMs) */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between px-2 mb-1">
+              <button
+                type="button"
+                onClick={() => toggleSidebarSection("dm")}
+                aria-expanded={!collapsedSections.dm}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
+              >
+                {collapsedSections.dm ? (
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                )}
+                <span>Direct Messages</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab("dm");
+                  setMobileMenuOpen(false);
+                }}
+                className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
+                aria-label="Open Direct Messages"
+                title="Open or start a Direct Message"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {!collapsedSections.dm && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!dms.some((d) => d.id === selectedChatChannelId)) {
+                      setSelectedChatChannelId(dms[0]?.id || "");
+                    }
+                    setTab("dm");
+                    setMobileMenuOpen(false);
+                  }}
+                  aria-current={tab === "dm" ? "page" : undefined}
+                  style={navHighlightStyle(tab === "dm")}
+                  className="w-full min-h-[38px] flex items-center justify-between gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                >
+                  <span className="inline-flex items-center gap-2.5 min-w-0">
+                    <MessageCircle className="w-4 h-4 text-sky-400 shrink-0" />
+                    <span className="truncate">All Direct Messages</span>
+                    {Object.keys(dmTypingUsers).length > 0 && (
+                      <span className="text-[11px] font-medium text-emerald-400 shrink-0">
+                        typing...
+                      </span>
+                    )}
+                  </span>
+                  {totalUnreadDMs > 0 ? (
+                    <span
+                      style={activeBadgeStyle}
+                      className="min-w-[20px] h-[20px] rounded-full text-[11px] font-bold flex items-center justify-center px-1.5"
+                    >
+                      {totalUnreadDMs > 99 ? "99+" : totalUnreadDMs}
+                    </span>
+                  ) : (
+                    <span className="text-xs font-mono text-zinc-400">{dms.length}</span>
+                  )}
+                </button>
+                {dms.slice(0, 5).map((dm) => {
+                  const unread = dm.unread_count || 0;
+                  const isPopupOpen = popupDmChannelId === dm.id && !popupDmMinimized;
+                  const isTypingHere = Object.keys(dmTypingUsers).some((k) => k.startsWith(`${dm.id}:`));
+                  return (
+                    <button
+                      key={dm.id}
+                      type="button"
+                      onClick={() => {
+                        if (tab === "dm") {
+                          setSelectedChatChannelId(dm.id);
+                        } else {
+                          setPopupDmChannelId(dm.id);
+                          setPopupDmMinimized(false);
+                          setDmToast(null);
+                        }
+                        setMobileMenuOpen(false);
+                      }}
+                      title="Open Direct Message popup"
+                      className={`w-full min-h-[34px] flex items-center justify-between gap-2 rounded-xl pl-3.5 pr-2.5 py-1.5 text-[13px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                        (tab === "dm" && selectedChatChannelId === dm.id) || isPopupOpen
+                          ? "bg-white/[0.1] text-white font-semibold"
+                          : unread > 0
+                            ? "text-sky-200 hover:bg-zinc-800/65"
+                            : "text-zinc-300 hover:bg-zinc-800/65 hover:text-white"
+                      }`}
+                    >
+                      <span className="truncate flex items-center gap-1.5">
+                        <span className="truncate">{dmDisplayName(dm)}</span>
+                        {isTypingHere && (
+                          <span className="text-[11px] text-emerald-400 font-medium shrink-0">typing...</span>
+                        )}
+                      </span>
+                      {unread > 0 && (
+                        <span
+                          style={activeBadgeStyle}
+                          className="shrink-0 min-w-[18px] h-[18px] rounded-full text-[10px] font-bold flex items-center justify-center px-1"
+                        >
+                          {unread}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </>
+            )}
+          </div>
+
+          {/* Work Groups */}
+          <div>
+            <div className="flex items-center justify-between px-2 mb-1.5">
+              <button
+                type="button"
+                onClick={() => toggleSidebarSection("groups")}
+                aria-expanded={!collapsedSections.groups}
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
+              >
+                {collapsedSections.groups ? (
+                  <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                )}
+                <span>Work Groups ({groups.length})</span>
+              </button>
+              <button
+                onClick={() => setShowNewGroup((v) => !v)}
+                aria-label="Create Work Group"
+                className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
+                title="Create Work Group"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {!collapsedSections.groups && (
+              <>
+                {showNewGroup && (
+                  <form onSubmit={handleCreateGroup} className="mb-2.5 rounded-xl border border-zinc-800 bg-zinc-950 p-3 space-y-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={newGroupName}
+                      onChange={(e) => setNewGroupName(e.target.value)}
+                      placeholder="Group name (e.g. Creative)"
+                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-[13px] text-zinc-100 placeholder:text-zinc-500"
+                    />
+                    <select
+                      value={newGroupVis}
+                      onChange={(e) => setNewGroupVis(e.target.value as "open" | "private")}
+                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[13px] text-zinc-100"
+                    >
+                      <option value="open">Open (All company)</option>
+                      <option value="private">Private (Invite only)</option>
+                    </select>
+                    <select
+                      value={newGroupPack}
+                      onChange={(e) => setNewGroupPack(e.target.value as "" | "engineering" | "creative")}
+                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[13px] text-zinc-100"
+                    >
+                      <option value="">Starter Pack: Basic</option>
+                      <option value="engineering">Pack: Engineering Sprint & Bug Docs</option>
+                      <option value="creative">Pack: Creative Video & Shoot Checklist</option>
+                    </select>
+                    <button type="submit" className="w-full rounded-lg bg-white hover:bg-zinc-200 py-1.5 text-[13px] font-semibold text-zinc-950 transition">
+                      Create Group
+                    </button>
+                  </form>
+                )}
+
+                <div className="space-y-1">
+                  {groups.map((g) => (
+                    <div
+                      key={g.id}
+                      style={navHighlightStyle(g.id === activeGroupId)}
+                      className="flex items-center justify-between rounded-xl border border-transparent pr-1.5 transition hover:bg-zinc-800/75"
+                    >
+                      <button
+                        onClick={() => {
+                          setActiveGroupId(g.id);
+                          setSelectedChatChannelId(channelByGroupRef.current[g.id] || "");
+                          setTab("chat");
+                          setMobileMenuOpen(false);
+                        }}
+                        className="flex-1 min-h-[38px] flex items-center gap-2.5 px-3 py-2 text-[13.5px] font-medium truncate text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 rounded-xl"
+                      >
+                        {g.visibility === "private" ? <Lock className="w-4 h-4 shrink-0 text-amber-400" /> : <Globe className="w-4 h-4 shrink-0 text-zinc-300" />}
+                        <span className="truncate flex-1">{g.name}</span>
+                        {(g.role_name || user.is_org_owner) && (
+                          <RoleIdentityIcon
+                            roleName={g.role_name}
+                            rolePosition={g.role_position}
+                            isOrgOwner={user.is_org_owner}
+                            className="w-3.5 h-3.5"
+                          />
+                        )}
+                      </button>
+                      {g.id === activeGroupId && canManageGroup && (
+                        <button
+                          onClick={openGroupSettingsModal}
+                          aria-label="Work Group Settings"
+                          title="Work Group Settings"
+                          className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {groups.length === 0 && (
+                    <p className="px-2.5 text-xs text-zinc-400">Click + above to create your first Work Group.</p>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Active Group Navigation */}
+          {activeGroup && (
+            <>
+              <div className="space-y-1">
+                <button
+                  type="button"
+                  onClick={() => toggleSidebarSection("workspace")}
+                  aria-expanded={!collapsedSections.workspace}
+                  className="px-3 mb-1 inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5"
+                >
+                  {collapsedSections.workspace ? (
+                    <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                  )}
+                  <span>Workspace</span>
+                </button>
+                {!collapsedSections.workspace && (
+                  <>
+                    <button
+                      onClick={() => {
+                        if (activeGroup) {
+                          setSelectedChatChannelId(channelByGroupRef.current[activeGroup.id] || "");
+                        }
+                        setTab("chat");
+                        setMobileMenuOpen(false);
+                      }}
+                      aria-current={tab === "chat" ? "page" : undefined}
+                      style={navHighlightStyle(tab === "chat")}
+                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <MessageSquare className="w-4 h-4 shrink-0" style={{ color: tab === "chat" ? presencePrefs.active_color : undefined }} /> Channels &amp; Voice
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowRightSideChat((v) => !v)}
+                      aria-pressed={showRightSideChat}
+                      style={navHighlightStyle(showRightSideChat)}
+                      className="w-full min-h-[38px] flex items-center justify-between gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                      title="Show channel messages on the right side while working"
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <MessageCircle className="w-4 h-4 text-emerald-400" /> Side Chat Panel
+                      </span>
+                      <span
+                        style={
+                          showRightSideChat
+                            ? { backgroundColor: `${presencePrefs.active_color}2e`, color: presencePrefs.active_color }
+                            : undefined
+                        }
+                        className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${showRightSideChat ? "" : "text-zinc-300 bg-zinc-900"}`}
+                      >
+                        {showRightSideChat ? "On" : "Off"}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setTab("tasks");
+                        setMobileMenuOpen(false);
+                      }}
+                      aria-current={tab === "tasks" ? "page" : undefined}
+                      style={navHighlightStyle(tab === "tasks")}
+                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <CheckSquare className="w-4 h-4 text-emerald-400" /> Issues &amp; Jira Board
+                      <span className="ml-auto text-xs font-mono text-zinc-300">{tasks.length}</span>
+                    </button>
+                    {(canViewAssets || canAttachFiles || canEditAssets) && (
+                      <button
+                        onClick={() => {
+                          setMediaTaskFilter("");
+                          setTab("media");
+                          setMobileMenuOpen(false);
+                        }}
+                        aria-current={tab === "media" ? "page" : undefined}
+                        style={navHighlightStyle(tab === "media")}
+                        className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                      >
+                        <Film className="w-4 h-4 text-pink-400" /> Media, Video &amp; Files
+                      </button>
+                    )}
+                    {canGitRead && (
+                      <button
+                        onClick={() => {
+                          setTab("git");
+                          setMobileMenuOpen(false);
+                        }}
+                        aria-current={tab === "git" ? "page" : undefined}
+                        style={navHighlightStyle(tab === "git")}
+                        className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                      >
+                        <GitBranch className="w-4 h-4 text-amber-400" /> Git &amp; Repos
+                      </button>
+                    )}
+                    <button
+                      onClick={() => {
+                        setTab("automations");
+                        setMobileMenuOpen(false);
+                      }}
+                      aria-current={tab === "automations" ? "page" : undefined}
+                      style={navHighlightStyle(tab === "automations")}
+                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <Zap className="w-4 h-4 text-amber-300" /> Automations
+                    </button>
+                    <button
+                      onClick={() => {
+                        setTab("roles");
+                        setMobileMenuOpen(false);
+                      }}
+                      aria-current={tab === "roles" ? "page" : undefined}
+                      style={navHighlightStyle(tab === "roles")}
+                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <Users className="w-4 h-4 text-sky-400" /> Roles &amp; Members
+                    </button>
+                    <button
+                      onClick={() => {
+                        setTab("trash");
+                        setMobileMenuOpen(false);
+                      }}
+                      aria-current={tab === "trash" ? "page" : undefined}
+                      style={navHighlightStyle(tab === "trash")}
+                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <Trash2 className="w-4 h-4 text-zinc-300" /> 30-Day Trash
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Docs & Sheets Tree */}
+              <div>
+                <div className="flex items-center justify-between px-2 mb-2 relative">
+                  <button
+                    type="button"
+                    onClick={() => toggleSidebarSection("docs")}
+                    aria-expanded={!collapsedSections.docs}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
+                  >
+                    {collapsedSections.docs ? (
+                      <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                    )}
+                    <span>Docs &amp; Sheets ({pages.length})</span>
+                  </button>
+                  {canEditDocs && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        onClick={() => setShowTemplateMenu((v) => !v)}
+                        aria-label="Create from Starter Template"
+                        className="p-1.5 rounded-lg hover:bg-zinc-800 text-amber-300 transition"
+                        title="Create from Starter Template"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleCreatePage(null, "sheet")}
+                        aria-label="New Excel Sheet"
+                        className="p-1.5 rounded-lg hover:bg-zinc-800 text-emerald-400 transition"
+                        title="New Excel Sheet"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => handleCreatePage(null, "doc")}
+                        aria-label="New Page"
+                        className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+                        title="New Page"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                  {showTemplateMenu && (
+                    <div className="absolute right-0 top-8 z-30 w-56 rounded-xl border border-zinc-700 bg-zinc-900 p-2 shadow-2xl text-[13px] space-y-1">
+                      <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Starter Templates</div>
+                      <button onClick={() => handleCreateStarterTemplate("sprint")} className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100 flex items-center gap-2">
+                        <Rocket className="w-4 h-4 text-sky-400" /> Sprint Board Doc
+                      </button>
+                      <button onClick={() => handleCreateStarterTemplate("shoot")} className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100 flex items-center gap-2">
+                        <Film className="w-4 h-4 text-pink-400" /> Video Shoot Checklist
+                      </button>
+                      <button onClick={() => handleCreateStarterTemplate("postmortem")} className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100 flex items-center gap-2">
+                        <Wrench className="w-4 h-4 text-amber-400" /> Incident Postmortem
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {!collapsedSections.docs && (
+                  <div className="space-y-0.5">
+                    {renderPageTree(null, 0)}
+                    {pages.length === 0 && (
+                      <p className="px-2.5 text-xs text-zinc-400">No pages yet.</p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {user.is_org_owner && (
+            <div className="pt-2.5 border-t border-zinc-800/80">
+              <button
+                onClick={() => {
+                  setTab("admin");
+                  setMobileMenuOpen(false);
+                }}
+                aria-current={tab === "admin" ? "page" : undefined}
+                className={`w-full min-h-[40px] flex items-center gap-2.5 rounded-xl border px-3 py-2 text-[13.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  tab === "admin"
+                    ? "border-amber-500/45 bg-amber-500/15 text-amber-200 font-semibold"
+                    : "border-transparent text-zinc-200 hover:bg-zinc-800/75"
+                }`}
+              >
+                <ShieldAlert className="w-4 h-4 text-amber-400" /> Owner Admin &amp; Audit
+              </button>
+            </div>
+          )}
+          </div>
+        </nav>
+
+        {/* Landing Preference & User Identity Footer */}
+        <div className="relative border-t border-zinc-800/80 bg-zinc-950/90">
+          {showStatusPopover && (
+            <QuickStatusPopover
+              user={user}
+              myRoleName={myRoleName}
+              myRoleColor={myRoleColor}
+              myRolePosition={myRolePosition}
+              anchorRef={statusTriggerRef}
+              onUserUpdated={handleSelfUserUpdated}
+              onOpenProfileEditor={() => {
+                setSecurityModalTab("profile");
+                setShowSecurity(true);
+              }}
+              onOpenCustomization={() => {
+                setSecurityModalTab("appearance");
+                setShowSecurity(true);
+              }}
+              onResetAutoStatus={resetAutoStatus}
+              onClose={() => setShowStatusPopover(false)}
+            />
+          )}
+          <div className={`${collapsedSidebar ? "md:hidden" : ""} px-3.5 pt-2.5 pb-1 flex items-center justify-between gap-2 text-[11px] text-zinc-300`}>
+            <span>On Start</span>
+            <div role="group" aria-label="Startup view preference" className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-0.5">
+              {(
+                [
+                  ["last_visited", "Last Visited"],
+                  ["public_chat", "Public Chat"],
+                ] as const
+              ).map(([modeKey, label]) => (
+                <button
+                  key={modeKey}
+                  type="button"
+                  onClick={() => setStartupMode(modeKey)}
+                  style={startupMode === modeKey ? activeBadgeStyle : undefined}
+                  className={`rounded-md px-2 py-0.5 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 ${
+                    startupMode === modeKey
+                      ? "font-semibold shadow-sm"
+                      : "text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div
+            className={`px-3 py-2.5 flex items-center gap-2 ${
+              collapsedSidebar ? "md:flex-col md:justify-center" : "justify-between"
+            }`}
+          >
+          <button
+            ref={statusTriggerRef}
+            type="button"
+            aria-expanded={showStatusPopover}
+            aria-haspopup="dialog"
+            onClick={() => setShowStatusPopover((prev) => !prev)}
+            title="Set availability, custom status or edit profile"
+            className={`flex items-center gap-2.5 min-w-0 text-left rounded-xl p-1.5 hover:bg-zinc-900/95 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+              collapsedSidebar ? "md:justify-center md:w-12" : "flex-1 -m-1"
+            }`}
+          >
+            <PersonalizedAvatar user={user} sizeClass="w-9 h-9" showStatusDot />
+            <div className={`min-w-0 space-y-0.5 ${collapsedSidebar ? "md:hidden" : ""}`}>
+              <div className="flex items-center gap-1.5">
+                <p className="text-[13px] font-semibold text-zinc-100 truncate">{user.display_name}</p>
+                <RoleIdentityIcon
+                  roleName={myRoleName}
+                  rolePosition={myRolePosition}
+                  isOrgOwner={user.is_org_owner}
+                  className="w-3.5 h-3.5"
+                />
+              </div>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11px] font-mono text-indigo-300 truncate">
+                  {formatSpecialTag(user)}
+                </span>
+                {(myRoleName || user.is_org_owner) && (
+                  <RoleBadge
+                    compact
+                    roleName={myRoleName}
+                    roleColor={myRoleColor}
+                    rolePosition={myRolePosition}
+                    isOrgOwner={user.is_org_owner}
+                  />
+                )}
+              </div>
+              {(user.custom_status || user.status !== "online" || selfAutoLabel) && (
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    style={{ backgroundColor: selfStatusMeta.hexColor }}
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                  />
+                  <span className="text-[11px] text-zinc-300 truncate">
+                    {user.custom_status || selfStatusMeta.label}
+                  </span>
+                  {selfAutoLabel && (
+                    <span className="shrink-0 rounded bg-zinc-800/90 px-1 py-0 text-[9px] text-zinc-300">
+                      Auto
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </button>
+
+          <div className={`flex items-center gap-1 shrink-0 ${collapsedSidebar ? "md:flex-col" : ""}`}>
+            <button
+              type="button"
+              onClick={() => {
+                setSecurityModalTab("profile");
+                setShowSecurity(true);
+              }}
+              aria-label="Open User Settings"
+              title="User Settings (Profile, Colors & Security)"
+              className="p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 transition"
+            >
+              {twoFA ? <Shield className="w-4 h-4 text-emerald-400" /> : <Settings className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label="Sign Out"
+              title="Sign Out"
+              className="p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-300 hover:text-red-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400 transition"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area + Persistent Discord Voice Bar */}
+      <div className="flex-1 flex flex-col min-w-0 bg-zinc-950 overflow-hidden">
+        {!isOnline && (
+          <div
+            role="status"
+            className="px-4 py-2 border-b border-amber-500/30 bg-amber-500/10 flex items-center justify-between gap-3 text-xs text-amber-200 shrink-0"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <OpenWorkLogo size={20} variant="warning" />
+              <span className="font-medium truncate">
+                Connection offline — OpenWork will automatically resync when network returns.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => loadWorkspace().catch(() => {})}
+              className="rounded-lg border border-amber-400/30 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1 text-[11px] font-medium text-amber-100 shrink-0 transition"
+            >
+              Retry Sync
+            </button>
+          </div>
+        )}
+        {redirectNotice && (
+          <div
+            role="status"
+            className={`px-4 py-2 border-b flex items-center justify-between gap-3 text-xs shrink-0 ${
+              redirectNotice.kind === "error"
+                ? "border-red-500/30 bg-red-500/10 text-red-200"
+                : "border-zinc-700/70 bg-zinc-900/90 text-zinc-100"
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <OpenWorkLogo
+                size={20}
+                variant={redirectNotice.kind === "error" ? "error" : "redirect"}
+              />
+              <span className="truncate">{redirectNotice.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setRedirectNotice(null)}
+              aria-label="Dismiss redirect notice"
+              className="p-1 rounded-md hover:bg-white/10 text-zinc-400 hover:text-white shrink-0 transition"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        {/* Mobile PWA Top Header */}
+        <div className="md:hidden px-4 py-2.5 border-b border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between gap-2">
+          <button
+            onClick={() => setMobileMenuOpen(true)}
+            className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-200"
+            aria-label="Open Workspace Menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+          <span className="inline-flex items-center gap-2 text-xs font-semibold truncate">
+            <OpenWorkLogo size={22} />
+            <span className="truncate">{activeGroup?.name || "OpenWork"}</span>
+          </span>
+          <button
+            onClick={() => setShowPalette(true)}
+            className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400"
+            aria-label="Search"
+          >
+            <Search className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
+        <main className="flex-1 overflow-y-auto min-w-0">
+        {workspaceLoading && groups.length === 0 ? (
+          <OpenWorkStatusScreen
+            fullScreen={false}
+            mode="loading"
+            title="Loading OpenWork Workspace"
+            description="Syncing work groups, channels, direct messages, docs, and permissions..."
+          />
+        ) : workspaceError && groups.length === 0 ? (
+          <OpenWorkStatusScreen
+            fullScreen={false}
+            mode={isOnline ? "error" : "offline"}
+            title={isOnline ? "Unable to Load Workspace" : "Connection Lost"}
+            description={workspaceError}
+            actionLabel="Retry Workspace"
+            onAction={() => {
+              setWorkspaceLoading(true);
+              loadWorkspace().catch(() => {});
+            }}
+          />
+        ) : !activeGroup && tab !== "admin" && tab !== "dm" ? (
+          <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-5">
+            <div className="w-14 h-14 rounded-2xl border border-zinc-800 bg-zinc-900 flex items-center justify-center">
+              <FileText className="w-7 h-7 text-zinc-100" />
+            </div>
+            <div className="max-w-md space-y-2">
+              <h2 className="text-2xl font-bold tracking-tight text-white">Welcome, {user.display_name}</h2>
+              <p className="text-sm text-zinc-400 leading-relaxed">
+                Create your first Work Group (e.g. Engineering, Creative, Marketing) in the sidebar to open public channels, docs, tasks, and roles — or open Direct Messages anytime.
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-3">
+              <button
+                onClick={() => setShowNewGroup(true)}
+                className="rounded-xl bg-white hover:bg-zinc-200 px-5 py-2.5 text-[13px] font-semibold text-zinc-950 transition"
+              >
+                + Create First Work Group
+              </button>
+              <button
+                onClick={() => setTab("dm")}
+                className="rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-5 py-2.5 text-[13px] font-medium text-zinc-100 transition"
+              >
+                Open Direct Messages
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            {((tab === "chat" && activeGroup) || tab === "dm") && (
+              <ChatHub
+                groupId={activeGroup?.id || groups[0]?.id || ""}
+                mode={tab === "dm" ? "dm" : "group"}
+                selectedChannelId={selectedChatChannelId}
+                jumpToMessageRequest={chatJumpRequest}
+                currentUser={user}
+                allUsers={allUsers}
+                tasks={tasks}
+                pages={pages}
+                members={groupMembers}
+                roles={groupRoles}
+                canManageChannels={canManageGroup}
+                canSendMessages={tab === "dm" ? true : canSendMessages}
+                canAttachFiles={tab === "dm" ? Boolean(activeGroup || groups[0]) : canAttachFiles}
+                canVoiceConnect={tab === "dm" ? true : canVoiceConnect}
+                activeVoiceChannelId={activeVoiceChannel?.id || null}
+                speakingUserIds={speakingUserIds}
+                speakingSpectra={speakingSpectra}
+                onJoinVoice={handleJoinVoice}
+                onActiveChannelChange={(ch) => {
+                  setSelectedChatChannelId(ch.id);
+                  if (ch.kind !== "dm" && ch.work_group_id) {
+                    channelByGroupRef.current = {
+                      ...channelByGroupRef.current,
+                      [ch.work_group_id]: ch.id,
+                    };
+                  }
+                }}
+                onDMsUpdated={setDms}
+                onOpenTasks={() => setTab("tasks")}
+                onOpenMedia={(taskId) => {
+                  setMediaTaskFilter(taskId || "");
+                  setTab("media");
+                }}
+                onOpenGit={() => setTab("git")}
+                onOpenPage={(pageId) => openPage(pageId)}
+                onOpenGlobalSearch={() => setShowPalette(true)}
+                onPopOutDM={(ch) => {
+                  setPopupDmChannelId(ch.id);
+                  setPopupDmMinimized(false);
+                }}
+                onInspectProfile={(uid) => setInspectUserId(uid)}
+                wsEvents={{
+                  subscribe: subscribeChannelWS,
+                  sendTyping: sendTypingWS,
+                  stopTyping: stopTypingWS,
+                  lastEvent: lastWsEvent,
+                }}
+              />
+            )}
+
+            {tab === "doc" && activeGroup && (
+              activePage ? (
+                activePage.doc_type === "sheet" ? (
+                  <SpreadsheetEditor
+                    groupId={activeGroup.id}
+                    page={activePage}
+                    canEdit={canEditDocs}
+                    onUpdated={(updated) => {
+                      setActivePage(updated);
+                      setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+                    }}
+                    onTrashed={(trashedId) => {
+                      const remaining = pages.filter((p) => p.id !== trashedId);
+                      setPages(remaining);
+                      if (remaining.length > 0) {
+                        openPage(remaining[0].id);
+                      } else {
+                        setActivePage(null);
+                      }
+                    }}
+                  />
+                ) : (
+                  <NotionEditor
+                    groupId={activeGroup.id}
+                    page={activePage}
+                    canEdit={canEditDocs}
+                    onUpdated={(updated) => {
+                      setActivePage(updated);
+                      setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+                    }}
+                    onTrashed={(trashedId) => {
+                      const remaining = pages.filter((p) => p.id !== trashedId);
+                      setPages(remaining);
+                      if (remaining.length > 0) {
+                        openPage(remaining[0].id);
+                      } else {
+                        setActivePage(null);
+                      }
+                    }}
+                  />
+                )
+              ) : (
+                <div className="p-12 text-center text-sm text-zinc-400 space-y-4">
+                  <p>No pages in {activeGroup.name} yet.</p>
+                  {canEditDocs && (
+                    <div className="flex justify-center gap-3">
+                      <button onClick={() => handleCreatePage(null, "doc")} className="rounded-xl bg-white hover:bg-zinc-200 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition">
+                        + New Page
+                      </button>
+                      <button onClick={() => handleCreatePage(null, "sheet")} className="rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2 text-[13px] font-medium text-emerald-300 transition">
+                        + New Excel Sheet
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+
+            {tab === "tasks" && activeGroup && (
+              <TaskHub
+                groupId={activeGroup.id}
+                tasks={tasks}
+                users={allUsers}
+                canManage={canManageTasks}
+                focusIssueRequest={taskFocusRequest}
+                onTasksChanged={() => api.listTasks(activeGroup.id).then((r) => setTasks(r.tasks))}
+                onOpenTaskMedia={(taskId) => {
+                  setMediaTaskFilter(taskId);
+                  setTab("media");
+                }}
+              />
+            )}
+
+            {tab === "media" && activeGroup && (
+              <MediaHub
+                key={`${activeGroup.id}-${mediaTaskFilter}`}
+                groupId={activeGroup.id}
+                tasks={tasks}
+                channels={groupChannels}
+                roles={groupRoles}
+                members={groupMembers}
+                allUsers={allUsers}
+                canAttach={canAttachFiles}
+                canEditAssets={canEditAssets}
+                initialTaskFilter={mediaTaskFilter}
+              />
+            )}
+
+            {tab === "git" && activeGroup && canGitRead && (
+              <GitHubPanel
+                groupId={activeGroup.id}
+                allUsers={allUsers}
+                canMaintain={canGitMaintain}
+                lastWsEvent={lastWsEvent}
+              />
+            )}
+
+            {tab === "automations" && activeGroup && (
+              <AutomationHub groupId={activeGroup.id} canManage={canManageGroup} />
+            )}
+
+            {tab === "roles" && activeGroup && (
+              <RoleManager
+                groupId={activeGroup.id}
+                permissionCatalog={permCatalog}
+                allUsers={allUsers}
+                currentUserId={user.id}
+                canManageRoles={canManageRoles}
+                canManageUsers={canManageUsers}
+                onStartDM={(uid) => handleStartDMWithUser([uid])}
+                onChanged={() => loadWorkspace().then(() => loadGroupData(activeGroup.id))}
+              />
+            )}
+
+            {tab === "trash" && activeGroup && (
+              <TrashPagesView
+                groupId={activeGroup.id}
+                onRestored={() => loadGroupData(activeGroup.id)}
+              />
+            )}
+
+            {tab === "admin" && user.is_org_owner && (
+              <OrgAdminPanel
+                users={allUsers}
+                onUsersChanged={() => api.listUsers().then((r) => setAllUsers(r.users))}
+              />
+            )}
+          </>
+        )}
+        </main>
+        {showRightSideChat && activeGroup && groupChannels.length > 0 && (
+          <WorkspaceSideChat
+            channels={groupChannels}
+            initialChannelId={channelByGroupRef.current[activeGroup.id] || ""}
+            currentUser={user}
+            canSendMessages={canSendMessages}
+            onClose={() => setShowRightSideChat(false)}
+            wsEvents={{
+              subscribe: subscribeChannelWS,
+              sendTyping: sendTypingWS,
+              stopTyping: stopTypingWS,
+              lastEvent: lastWsEvent,
+            }}
+            title={`${activeGroup.name} Chat`}
+          />
+        )}
+        </div>
+
+        {activeVoiceChannel && (
+          <VoiceRoomPanel
+            key={activeVoiceChannel.id}
+            channel={activeVoiceChannel}
+            retrySignal={voiceRetrySignal}
+            sideChatChannels={groupChannels}
+            currentUser={user}
+            canSendMessages={canSendMessages}
+            workspaceSideChatOpen={showRightSideChat}
+            onToggleWorkspaceSideChat={() => setShowRightSideChat((v) => !v)}
+            wsEvents={{
+              subscribe: subscribeChannelWS,
+              sendTyping: sendTypingWS,
+              stopTyping: stopTypingWS,
+              lastEvent: lastWsEvent,
+            }}
+            onStatusChange={handleVoiceStatusChange}
+            onSpeakingUsersChange={setSpeakingUserIds}
+            onSpeakingSpectraChange={setSpeakingSpectra}
+            onDisconnected={handleVoiceDisconnected}
+          />
+        )}
+      </div>
+
+      {/* WhatsApp-Desktop-Style Live Incoming DM Toast Popup */}
+      {dmToast && (
+        <div
+          className={`fixed right-4 ${
+            popupDmChannelId
+              ? "bottom-[490px]"
+              : activeVoiceChannel
+                ? "bottom-24"
+                : "bottom-4"
+          } z-50 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-emerald-500/40 bg-zinc-900/98 p-3 shadow-2xl shadow-black/70 backdrop-blur space-y-2`}
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-full bg-emerald-600/25 border border-emerald-400/40 text-emerald-100 flex items-center justify-center text-xs font-semibold shrink-0">
+                {dmToast.authorName.slice(0, 2).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-zinc-100 truncate">{dmToast.authorName}</p>
+                <p className="text-[10px] text-emerald-400">New Direct Message</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDmToast(null)}
+              className="p-1 rounded hover:bg-zinc-800 text-zinc-400 hover:text-white"
+              title="Dismiss"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <p className="text-xs text-zinc-200 line-clamp-2 break-words">{dmToast.body}</p>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setPopupDmChannelId(dmToast.channelId);
+                setPopupDmMinimized(false);
+                setDmToast(null);
+              }}
+              className="rounded-lg bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-[11px] font-semibold text-white transition"
+            >
+              Reply in Popup
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedChatChannelId(dmToast.channelId);
+                setTab("dm");
+                setDmToast(null);
+              }}
+              className="rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 px-2.5 py-1 text-[11px] text-zinc-200 transition"
+            >
+              Open DMs
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating WhatsApp-Desktop-Style DM Chat Window */}
+      {(() => {
+        const popupDm = popupDmChannelId ? dms.find((d) => d.id === popupDmChannelId) : undefined;
+        if (!popupDm) return null;
+        return (
+          <DMFloatPopup
+            channel={popupDm}
+            currentUser={user}
+            allUsers={allUsers}
+            onlineUserIds={onlineUserIds}
+            bottomOffsetClass={activeVoiceChannel ? "bottom-20" : "bottom-4"}
+            minimized={popupDmMinimized}
+            onToggleMinimize={() => setPopupDmMinimized((v) => !v)}
+            onExpandFull={() => {
+              setSelectedChatChannelId(popupDm.id);
+              setPopupDmChannelId("");
+              setTab("dm");
+            }}
+            onStartCall={(ch) => handleJoinVoice(ch)}
+            onClose={() => {
+              setPopupDmChannelId("");
+              setPopupDmMinimized(false);
+            }}
+            onDMRead={(chId) => {
+              setDms((prev) => prev.map((d) => (d.id === chId ? { ...d, unread_count: 0 } : d)));
+            }}
+            wsEvents={{
+              subscribe: subscribeChannelWS,
+              sendTyping: sendTypingWS,
+              stopTyping: stopTypingWS,
+              lastEvent: lastWsEvent,
+            }}
+          />
+        );
+      })()}
+
+      {/* Work Group Settings Modal */}
+      {showGroupSettings && activeGroup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <form onSubmit={handleSaveGroupSettings} className="w-full max-w-md rounded-2xl border border-zinc-800 bg-zinc-900 p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
+              <h3 className="text-sm font-semibold">Work Group Settings</h3>
+              <button type="button" onClick={() => setShowGroupSettings(false)} className="p-1 text-zinc-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Name</label>
+              <input
+                type="text"
+                required
+                value={editGroupName}
+                onChange={(e) => setEditGroupName(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Description</label>
+              <textarea
+                rows={2}
+                value={editGroupDesc}
+                onChange={(e) => setEditGroupDesc(e.target.value)}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Visibility</label>
+              <select
+                value={editGroupVis}
+                onChange={(e) => setEditGroupVis(e.target.value as "open" | "private")}
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm"
+              >
+                <option value="open">Open (All company members)</option>
+                <option value="private">Private (Invite only)</option>
+              </select>
+            </div>
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                onClick={handleArchiveGroup}
+                className="text-xs text-red-400 hover:underline"
+              >
+                Archive Group
+              </button>
+              <div className="flex gap-2.5">
+                <button type="button" onClick={() => setShowGroupSettings(false)} className="px-4 py-2 rounded-xl border border-zinc-800 bg-zinc-950 hover:bg-zinc-800 text-[13px] text-zinc-300 transition">
+                  Cancel
+                </button>
+                <button type="submit" className="rounded-xl bg-white hover:bg-zinc-200 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition">
+                  Save Changes
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Profile Personalisation, Special ID & Security Modal */}
+      {showSecurity && (
+        <SecurityModal
+          user={user}
+          twoFAEnabled={twoFA}
+          initialTab={securityModalTab}
+          onTwoFAChanged={(enabled) => setTwoFA(enabled)}
+          onUserUpdated={handleSelfUserUpdated}
+          onClose={() => setShowSecurity(false)}
+        />
+      )}
+
+      {/* Discord-Style Teammate Profile Inspection Card */}
+      {inspectUserId && (() => {
+        const target = inspectUserId === user.id ? user : allUsers.find((u) => u.id === inspectUserId);
+        if (!target) return null;
+        const memberInfo = groupMembers.find((m) => m.user_id === target.id);
+        return (
+          <UserProfileCardModal
+            targetUser={target}
+            member={memberInfo}
+            isSelf={target.id === user.id}
+            isOnline={target.id === user.id ? target.status !== "offline" : onlineUserIds.has(target.id)}
+            onStartDM={(uid) => void handleStartDMWithUser([uid], true)}
+            onEditOwnProfile={() => {
+              setSecurityModalTab("profile");
+              setShowSecurity(true);
+            }}
+            onClose={() => setInspectUserId("")}
+          />
+        );
+      })()}
+
+      {/* Ctrl+K Server-Backed Full-Text Global Command Palette */}
+      {showPalette && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Global workspace search"
+          className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-20 bg-black/75 backdrop-blur-sm p-4"
+          onClick={() => setShowPalette(false)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3 border-b border-zinc-800/80 px-5 py-3.5">
+              <Search className="w-4 h-4 text-zinc-400 shrink-0" />
+              <input
+                type="text"
+                autoFocus
+                value={paletteQuery}
+                onChange={(e) => setPaletteQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setPaletteIndex((i) => Math.min(Math.max(0, searchResults.length - 1), i + 1));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setPaletteIndex((i) => Math.max(0, i - 1));
+                  } else if (e.key === "Enter" && searchResults[paletteIndex]) {
+                    e.preventDefault();
+                    void handlePaletteSelect(searchResults[paletteIndex]);
+                  }
+                }}
+                aria-label="Search across docs, messages, issues, files, people, and repos"
+                placeholder="Search docs, chat messages, issues, files, #specialID... (try msg: or doc:)"
+                className="flex-1 bg-transparent text-[15px] text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+              />
+              {paletteSearching && (
+                <span className="text-[11px] font-mono text-zinc-400 shrink-0">Searching...</span>
+              )}
+              <kbd className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-mono text-[11px] text-zinc-400">
+                ESC
+              </kbd>
+            </div>
+
+            {/* Category Filter Chips */}
+            <div role="tablist" aria-label="Filter search results by type" className="px-4 py-2.5 border-b border-zinc-800/80 bg-[#0d0d11] flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["", "All"],
+                  ["message", "Messages"],
+                  ["page", "Docs & Sheets"],
+                  ["task", "Issues"],
+                  ["asset", "Media & Files"],
+                  ["user", "People"],
+                  ["channel", "Channels"],
+                  ["git_repo", "Git Repos"],
+                ] as const
+              ).map(([kindKey, label]) => (
+                <button
+                  key={kindKey || "all"}
+                  type="button"
+                  role="tab"
+                  aria-selected={paletteKind === kindKey}
+                  onClick={() => setPaletteKind(kindKey)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                    paletteKind === kindKey
+                      ? "bg-white text-zinc-950 font-semibold"
+                      : "text-zinc-300 bg-zinc-900 hover:bg-zinc-800 hover:text-white"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="max-h-[420px] overflow-y-auto ow-scroll-gutter p-2.5 space-y-1 text-[13px]">
+              {paletteQuery.trim() === "" && groups.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveGroupId(g.id);
+                    setShowPalette(false);
+                  }}
+                  className="w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-zinc-900 text-zinc-100 flex items-center justify-between transition"
+                >
+                  <span className="font-medium">Group: {g.name}</span>
+                  <span className="text-zinc-400 capitalize text-xs">{g.visibility}</span>
+                </button>
+              ))}
+              {searchResults.map((hit, idx) => {
+                const meta = getSearchKindMeta(hit.kind);
+                const snippetParts = parseSnippetHighlights(hit.snippet);
+                const isSelected = idx === paletteIndex;
+                return (
+                  <button
+                    key={`${hit.kind}-${hit.id}`}
+                    type="button"
+                    onMouseEnter={() => setPaletteIndex(idx)}
+                    onClick={() => void handlePaletteSelect(hit)}
+                    className={`w-full text-left px-3.5 py-2.5 rounded-xl flex flex-col gap-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                      isSelected ? "bg-zinc-900 border border-zinc-700/80" : "border border-transparent hover:bg-zinc-900/75"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 w-full">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className={`shrink-0 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${meta.badgeClass}`}>
+                          {meta.label}
+                        </span>
+                        <span className="truncate font-semibold text-white">{hit.title}</span>
+                      </div>
+                      <span className="shrink-0 text-zinc-400 text-xs">{hit.subtitle}</span>
+                    </div>
+                    {snippetParts.length > 0 && (
+                      <p className="text-xs text-zinc-300 line-clamp-2 pl-1">
+                        {snippetParts.map((part, pIdx) =>
+                          part.highlight ? (
+                            <mark key={pIdx} className="rounded bg-amber-400/25 text-amber-200 px-1 font-medium">
+                              {part.text}
+                            </mark>
+                          ) : (
+                            <React.Fragment key={pIdx}>{part.text}</React.Fragment>
+                          )
+                        )}
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+              {paletteQuery.trim() !== "" && !paletteSearching && searchResults.length === 0 && (
+                <p className="px-3 py-8 text-center text-zinc-400">
+                  No full-text matches found for &ldquo;{paletteQuery}&rdquo;.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

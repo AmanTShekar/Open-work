@@ -1,0 +1,22 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Go
+backend/bin/
+backend/data/
+*.exe
+*.test
+*.out
+
+# Node / Next.js
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/dist/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db

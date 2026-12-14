@@ -1,0 +1,13 @@
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS notifications;
+DROP TABLE IF EXISTS task_reminders;
+DROP TABLE IF EXISTS task_dependencies;
+DROP TABLE IF EXISTS task_assignees;
+DROP TABLE IF EXISTS tasks;
+DROP TABLE IF EXISTS pages;
+DROP TABLE IF EXISTS group_memberships;
+DROP TABLE IF EXISTS roles;
+DROP TABLE IF EXISTS work_groups;
+DROP TABLE IF EXISTS user_2fa;
+DROP TABLE IF EXISTS sessions;
+DROP TABLE IF EXISTS users;

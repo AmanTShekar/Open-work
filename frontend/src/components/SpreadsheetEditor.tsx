@@ -1,0 +1,465 @@
+"use client";
+
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import type { WorkbookInstance } from "@fortune-sheet/react";
+import "@fortune-sheet/react/dist/index.css";
+import type ExcelJS from "exceljs";
+import { Download, FileSpreadsheet, Save, Trash2, Upload } from "lucide-react";
+import { api } from "@/lib/api";
+import type { PageDTO } from "@/lib/types";
+import { normalizePageIconKey, PageIcon } from "./PageIcon";
+
+const Workbook = dynamic(
+  () => import("@fortune-sheet/react").then((m) => m.Workbook),
+  { ssr: false }
+);
+
+interface SpreadsheetEditorProps {
+  groupId: string;
+  page: PageDTO;
+  canEdit: boolean;
+  onUpdated: (page: PageDTO) => void;
+  onTrashed: (pageId: string) => void;
+}
+
+interface FortuneCell {
+  v?: string | number | boolean | null;
+  m?: string;
+  f?: string;
+  bl?: number;
+  it?: number;
+  bg?: string;
+  fc?: string;
+  ct?: { fa?: string; t?: string };
+}
+
+interface FortuneCellData {
+  r: number;
+  c: number;
+  v: FortuneCell;
+}
+
+interface FortuneSheet {
+  name: string;
+  celldata?: FortuneCellData[];
+  data?: (FortuneCell | null)[][];
+  config?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+function defaultSheets(): FortuneSheet[] {
+  return [{ name: "Sheet1", celldata: [] }];
+}
+
+function extractInitialSheets(contentJson?: Record<string, unknown>): FortuneSheet[] {
+  const raw = contentJson?.sheets;
+  if (Array.isArray(raw) && raw.length > 0) {
+    return raw as FortuneSheet[];
+  }
+  return defaultSheets();
+}
+
+/** Parses RFC-4180 CSV text cleanly, supporting quoted commas and escaped "" quotes. */
+function parseCSV(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    const next = text[i + 1];
+
+    if (inQuotes) {
+      if (ch === `"` && next === `"`) {
+        cell += `"`;
+        i++;
+      } else if (ch === `"`) {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else if (ch === `"`) {
+      inQuotes = true;
+    } else if (ch === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (ch === "\r" && next === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+      i++;
+    } else if (ch === "\n") {
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += ch;
+    }
+  }
+  if (cell.length > 0 || row.length > 0) {
+    row.push(cell);
+    rows.push(row);
+  }
+  return rows;
+}
+
+export function SpreadsheetEditor({ groupId, page, canEdit, onUpdated, onTrashed }: SpreadsheetEditorProps) {
+  const workbookRef = useRef<WorkbookInstance | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const loadedPageIdRef = useRef<string>("");
+  const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFlushRef = useRef<(() => void) | null>(null);
+
+  const [title, setTitle] = useState(page.title);
+  const [icon, setIcon] = useState(() => normalizePageIconKey(page.icon, "sheet"));
+  const [sheets, setSheets] = useState<FortuneSheet[]>(() => extractInitialSheets(page.content_json));
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [savedAt, setSavedAt] = useState("");
+  const [error, setError] = useState("");
+  const [sheetKey, setSheetKey] = useState(0);
+
+  useEffect(() => {
+    if (loadedPageIdRef.current !== page.id) {
+      if (loadedPageIdRef.current && pendingFlushRef.current) {
+        pendingFlushRef.current();
+        pendingFlushRef.current = null;
+      }
+      loadedPageIdRef.current = page.id;
+      setTitle(page.title);
+      setIcon(normalizePageIconKey(page.icon, "sheet"));
+      setSheets(extractInitialSheets(page.content_json));
+      setDirty(false);
+      setError("");
+      setSheetKey((k) => k + 1);
+    }
+  }, [page.id, page.title, page.icon, page.content_json]);
+
+  const saveWorkbook = useCallback(async () => {
+    if (!canEdit) return;
+    setSaving(true);
+    setError("");
+    try {
+      const currentSheets = (workbookRef.current?.getAllSheets?.() || sheets) as unknown as FortuneSheet[];
+      const compact = currentSheets.map((sh) => {
+        if (Array.isArray(sh.data)) {
+          const celldata: FortuneCellData[] = [];
+          sh.data.forEach((row, rIdx) => {
+            if (!Array.isArray(row)) return;
+            row.forEach((cell, cIdx) => {
+              if (cell && ((cell.v !== undefined && cell.v !== null && cell.v !== "") || cell.f || cell.bg)) {
+                celldata.push({
+                  r: rIdx,
+                  c: cIdx,
+                  v: {
+                    v: cell.v ?? null,
+                    m: cell.m,
+                    f: cell.f,
+                    bl: cell.bl,
+                    it: cell.it,
+                    bg: cell.bg,
+                    fc: cell.fc,
+                    ct: cell.ct,
+                  },
+                });
+              }
+            });
+          });
+          const rest = { ...sh };
+          delete rest.data;
+          return { ...rest, celldata };
+        }
+        return sh;
+      });
+
+      const res = await api.updatePage(groupId, page.id, {
+        title: title.trim() || "Untitled Sheet",
+        icon: icon.trim() || "sheet",
+        content_json: { sheets: compact },
+      });
+      onUpdated(res.page);
+      setDirty(false);
+      setSavedAt(new Date().toLocaleTimeString());
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to save spreadsheet");
+    } finally {
+      setSaving(false);
+    }
+  }, [canEdit, sheets, groupId, page.id, title, icon, onUpdated]);
+
+  useEffect(() => {
+    if (!dirty || !canEdit) {
+      pendingFlushRef.current = null;
+      return;
+    }
+    const snapshot = (workbookRef.current?.getAllSheets?.() || sheets) as unknown as FortuneSheet[];
+    const targetId = page.id;
+    const snapTitle = title.trim() || "Untitled Sheet";
+    const snapIcon = icon.trim() || "sheet";
+    pendingFlushRef.current = () => {
+      api.updatePage(groupId, targetId, {
+        title: snapTitle,
+        icon: snapIcon,
+        content_json: { sheets: snapshot },
+      }).catch(() => {});
+    };
+
+    if (autoSaveRef.current) clearTimeout(autoSaveRef.current);
+    autoSaveRef.current = setTimeout(() => {
+      pendingFlushRef.current = null;
+      saveWorkbook();
+    }, 2500);
+    return () => {
+      if (autoSaveRef.current) clearTimeout(autoSaveRef.current);
+    };
+  }, [dirty, canEdit, saveWorkbook, groupId, page.id, title, icon, sheets]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingFlushRef.current) {
+        pendingFlushRef.current();
+        pendingFlushRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        saveWorkbook();
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [saveWorkbook]);
+
+  async function handleExportXlsx() {
+    setError("");
+    try {
+      const ExcelModule = (await import("exceljs")).default;
+      const currentSheets = (workbookRef.current?.getAllSheets?.() || sheets) as unknown as FortuneSheet[];
+      const wb = new ExcelModule.Workbook();
+      for (const sh of currentSheets) {
+        const ws = wb.addWorksheet(sh.name || "Sheet1");
+        const writeCell = (r1: number, c1: number, cell: FortuneCell) => {
+          const excelCell = ws.getCell(r1, c1);
+          if (cell.f) {
+            const formula = String(cell.f).startsWith("=") ? String(cell.f).slice(1) : String(cell.f);
+            excelCell.value = { formula, result: (cell.v as string | number) ?? undefined };
+          } else if (cell.v !== undefined && cell.v !== null) {
+            excelCell.value = cell.v as ExcelJS.CellValue;
+          }
+          if (cell.bl || cell.it || cell.fc) {
+            excelCell.font = {
+              bold: Boolean(cell.bl),
+              italic: Boolean(cell.it),
+              color: cell.fc?.startsWith("#") ? { argb: "FF" + cell.fc.slice(1) } : undefined,
+            };
+          }
+          if (cell.bg?.startsWith("#")) {
+            excelCell.fill = {
+              type: "pattern",
+              pattern: "solid",
+              fgColor: { argb: "FF" + cell.bg.slice(1) },
+            };
+          }
+        };
+
+        if (Array.isArray(sh.data)) {
+          sh.data.forEach((row, rIdx) => {
+            if (!Array.isArray(row)) return;
+            row.forEach((cell, cIdx) => {
+              if (cell) writeCell(rIdx + 1, cIdx + 1, cell);
+            });
+          });
+        } else if (Array.isArray(sh.celldata)) {
+          for (const cd of sh.celldata) {
+            if (cd.v) writeCell(cd.r + 1, cd.c + 1, cd.v);
+          }
+        }
+      }
+
+      const buf = await wb.xlsx.writeBuffer();
+      const blob = new Blob([buf], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(title.trim() || "spreadsheet").replace(/[^a-zA-Z0-9_-]/g, "_")}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to export .xlsx");
+    }
+  }
+
+  async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError("");
+    try {
+      const importedSheets: FortuneSheet[] = [];
+      if (file.name.toLowerCase().endsWith(".csv")) {
+        const text = await file.text();
+        const rows = parseCSV(text);
+        const celldata: FortuneCellData[] = [];
+        rows.forEach((cols, r) => {
+          cols.forEach((rawVal, c) => {
+            const val = rawVal.trim();
+            if (val !== "") {
+              const num = Number(val);
+              const v = !Number.isNaN(num) ? num : val;
+              celldata.push({ r, c, v: { v, m: String(v) } });
+            }
+          });
+        });
+        importedSheets.push({ name: file.name.replace(/\.csv$/i, "") || "Sheet1", celldata });
+      } else {
+        const ExcelModule = (await import("exceljs")).default;
+        const buf = await file.arrayBuffer();
+        const wb = new ExcelModule.Workbook();
+        await wb.xlsx.load(buf);
+        wb.eachSheet((ws) => {
+          const celldata: FortuneCellData[] = [];
+          ws.eachRow((row, rowNum) => {
+            row.eachCell((cell, colNum) => {
+              let rawVal: string | number | boolean | null = null;
+              let formula: string | undefined;
+              if (cell.value && typeof cell.value === "object" && "formula" in cell.value) {
+                formula = `=${cell.value.formula}`;
+                rawVal = (cell.value.result as string | number) ?? null;
+              } else if (cell.value && typeof cell.value === "object" && "richText" in cell.value) {
+                rawVal = cell.value.richText.map((rt) => rt.text).join("");
+              } else if (cell.value instanceof Date) {
+                rawVal = cell.value.toISOString().slice(0, 10);
+              } else if (typeof cell.value === "string" || typeof cell.value === "number" || typeof cell.value === "boolean") {
+                rawVal = cell.value;
+              }
+              celldata.push({
+                r: rowNum - 1,
+                c: colNum - 1,
+                v: {
+                  v: rawVal,
+                  m: rawVal !== null ? String(rawVal) : "",
+                  f: formula,
+                  bl: cell.font?.bold ? 1 : 0,
+                  it: cell.font?.italic ? 1 : 0,
+                },
+              });
+            });
+          });
+          importedSheets.push({ name: ws.name, celldata });
+        });
+      }
+
+      if (importedSheets.length > 0) {
+        setSheets(importedSheets);
+        setSheetKey((k) => k + 1);
+        setDirty(true);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not parse .xlsx / .csv file");
+    } finally {
+      e.target.value = "";
+    }
+  }
+
+  async function moveToTrash() {
+    if (!canEdit) return;
+    await api.deletePage(groupId, page.id);
+    onTrashed(page.id);
+  }
+
+  return (
+    <div className="h-full flex flex-col">
+      <div className="px-6 py-3.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 bg-[#0b0b0e] shrink-0">
+        <div className="flex items-center gap-3 flex-1 min-w-[200px]">
+          <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+            <PageIcon icon={icon} docType="sheet" className="w-5 h-5" />
+          </div>
+          <input
+            type="text"
+            value={title}
+            disabled={!canEdit}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              setDirty(true);
+            }}
+            className="flex-1 text-xl font-bold tracking-tight bg-transparent text-white focus:outline-none truncate"
+          />
+          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
+            <FileSpreadsheet className="w-3.5 h-3.5" /> Excel (.xlsx)
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {dirty && !saving && <span className="text-[13px] text-amber-400 font-medium">Unsaved...</span>}
+          {!dirty && savedAt && <span className="text-[13px] text-zinc-400">Saved {savedAt}</span>}
+          {canEdit && (
+            <>
+              <input ref={fileInputRef} type="file" accept=".xlsx,.csv" onChange={handleImportFile} className="hidden" />
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-[13px] font-medium text-zinc-200 transition"
+              >
+                <Upload className="w-4 h-4" /> Import .xlsx/.csv
+              </button>
+            </>
+          )}
+          <button
+            onClick={handleExportXlsx}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-[13px] font-medium text-zinc-200 transition"
+          >
+            <Download className="w-4 h-4" /> Export .xlsx
+          </button>
+          {canEdit && (
+            <>
+              <button
+                onClick={saveWorkbook}
+                disabled={saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition"
+              >
+                <Save className="w-4 h-4" /> {saving ? "Saving..." : "Save"}
+              </button>
+              <button
+                onClick={moveToTrash}
+                aria-label="Move to 30-day Trash"
+                title="Move to 30-day Trash"
+                className="p-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-300 text-zinc-300 transition"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="mx-6 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+          {error}
+        </div>
+      )}
+
+      <div className="w-full bg-white text-zinc-900 relative" style={{ height: "calc(100vh - 64px)" }}>
+        <Workbook
+          key={`${page.id}-${sheetKey}`}
+          ref={workbookRef}
+          data={sheets as unknown as React.ComponentProps<typeof Workbook>["data"]}
+          onOp={() => {
+            if (canEdit) setDirty(true);
+          }}
+          allowEdit={canEdit}
+          showToolbar={canEdit}
+          showFormulaBar={true}
+          showSheetTabs={true}
+        />
+      </div>
+    </div>
+  );
+}
