@@ -471,6 +471,7 @@ export function ChatHub({
   const [newChVis, setNewChVis] = useState<"open" | "private">("open");
   const [newChTopic, setNewChTopic] = useState("");
   const [newChMembers, setNewChMembers] = useState<string[]>([]);
+  const [newChRoles, setNewChRoles] = useState<string[]>([]);
 
   // Discord-style Channel / Voice Room Context Menu & Edit Modal
   const channelMenuRef = useRef<HTMLDivElement | null>(null);
@@ -485,6 +486,7 @@ export function ChatHub({
   const [editChTopic, setEditChTopic] = useState("");
   const [editChVis, setEditChVis] = useState<"open" | "private">("open");
   const [editChMembers, setEditChMembers] = useState<string[]>([]);
+  const [editChRoles, setEditChRoles] = useState<string[]>([]);
   const [loadingEditMembers, setLoadingEditMembers] = useState(false);
   const [savingEditCh, setSavingEditCh] = useState(false);
 
@@ -1316,11 +1318,13 @@ export function ChatHub({
     setEditChTopic(ch.topic || "");
     setEditChVis(ch.visibility);
     setEditChMembers([]);
+    setEditChRoles(ch.allowed_role_ids || []);
     if (!canManageChannels) return;
     setLoadingEditMembers(true);
     try {
       const res = await api.listChannelMembers(groupId, ch.id);
       setEditChMembers(res.member_ids || []);
+      setEditChRoles(res.role_ids || ch.allowed_role_ids || []);
     } catch {
       setEditChMembers([]);
     } finally {
@@ -1339,6 +1343,7 @@ export function ChatHub({
         topic: editChTopic.trim(),
         visibility: editChVis,
         member_ids: editChVis === "private" ? editChMembers : [],
+        allowed_role_ids: editChVis === "private" ? editChRoles : [],
       });
       setChannels((prev) => prev.map((c) => (c.id === res.channel.id ? { ...c, ...res.channel } : c)));
       setEditingChannel(null);
@@ -1385,11 +1390,13 @@ export function ChatHub({
       kind: newChKind,
       visibility: newChVis,
       topic: newChTopic.trim(),
-      member_ids: newChMembers,
+      member_ids: newChVis === "private" ? newChMembers : [],
+      allowed_role_ids: newChVis === "private" ? newChRoles : [],
     });
     setNewChName("");
     setNewChTopic("");
     setNewChMembers([]);
+    setNewChRoles([]);
     setShowNewChannel(false);
     setChannels((prev) => (prev.some((c) => c.id === res.channel.id) ? prev : [...prev, res.channel]));
     if (res.channel.kind !== "voice") {
@@ -3707,9 +3714,47 @@ export function ChatHub({
               className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs"
             />
             {newChVis === "private" && (
-              <div>
-                <p className="text-[11px] text-zinc-400 mb-1.5">Allowed Members</p>
-                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+              <div className="space-y-3">
+                {sortedRoles.length > 0 && (
+                  <div>
+                    <p className="text-[11px] text-zinc-400 mb-1.5">Allowed Discord Roles</p>
+                    <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                      {sortedRoles.map((r) => {
+                        const sel = newChRoles.includes(r.id);
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() =>
+                              setNewChRoles((prev) =>
+                                sel ? prev.filter((id) => id !== r.id) : [...prev, r.id]
+                              )
+                            }
+                            style={
+                              sel
+                                ? {
+                                    borderColor: r.color || "#6366f1",
+                                    backgroundColor: `${r.color || "#6366f1"}26`,
+                                  }
+                                : undefined
+                            }
+                            className={`rounded-full px-2.5 py-1 text-xs border inline-flex items-center gap-1.5 ${
+                              sel
+                                ? "text-white font-medium"
+                                : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700"
+                            }`}
+                          >
+                            <span className="w-2 h-2 rounded-full" style={{ backgroundColor: r.color || "#6366f1" }} />
+                            <span>{r.name}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <div>
+                  <p className="text-[11px] text-zinc-400 mb-1.5">Allowed Members</p>
+                  <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
                   {allUsers
                     .filter((u) => u.id !== currentUser.id)
                     .map((u) => {
@@ -3741,6 +3786,7 @@ export function ChatHub({
                         </button>
                       );
                     })}
+                  </div>
                 </div>
               </div>
             )}
@@ -4088,11 +4134,49 @@ export function ChatHub({
               </div>
 
               {editChVis === "private" && (
-                <div>
-                  <p className="text-[11px] text-zinc-400 mb-1.5">
-                    Allowed Members {loadingEditMembers ? "(loading...)" : `(${editChMembers.length} selected)`}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                <div className="space-y-3">
+                  {sortedRoles.length > 0 && (
+                    <div>
+                      <p className="text-[11px] text-zinc-400 mb-1.5">Allowed Discord Roles</p>
+                      <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                        {sortedRoles.map((r) => {
+                          const sel = editChRoles.includes(r.id);
+                          return (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() =>
+                                setEditChRoles((prev) =>
+                                  sel ? prev.filter((id) => id !== r.id) : [...prev, r.id]
+                                )
+                              }
+                              style={
+                                sel
+                                  ? {
+                                      borderColor: r.color || "#6366f1",
+                                      backgroundColor: `${r.color || "#6366f1"}26`,
+                                    }
+                                  : undefined
+                              }
+                              className={`rounded-full px-2.5 py-1 text-[11px] border inline-flex items-center gap-1.5 ${
+                                sel
+                                  ? "text-white font-medium"
+                                  : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-700"
+                              }`}
+                            >
+                              <span className="w-2 h-2 rounded-full" style={{ backgroundColor: r.color || "#6366f1" }} />
+                              <span>{r.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                  <div>
+                    <p className="text-[11px] text-zinc-400 mb-1.5">
+                      Allowed Members {loadingEditMembers ? "(loading...)" : `(${editChMembers.length} selected)`}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
                     {allUsers
                       .filter((u) => u.id !== currentUser.id && u.is_active)
                       .map((u) => {
@@ -4123,6 +4207,7 @@ export function ChatHub({
                           </button>
                         );
                       })}
+                    </div>
                   </div>
                 </div>
               )}

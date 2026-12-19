@@ -28,6 +28,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  UserPlus,
   Users,
   Wrench,
   X,
@@ -57,6 +58,7 @@ import {
   type ChannelDTO,
   type MemberDTO,
   type NotificationDTO,
+  type OrganizationDTO,
   type PageDTO,
   type PermissionDef,
   type RoleDTO,
@@ -83,6 +85,7 @@ const VoiceRoomPanel = dynamic(() => import("./VoiceRoomPanel").then((m) => m.Vo
 const GitHubPanel = dynamic(() => import("./GitHubPanel").then((m) => m.GitHubPanel), { ssr: false, loading: TabLoader });
 const RoleManager = dynamic(() => import("./RoleManager").then((m) => m.RoleManager), { ssr: false, loading: TabLoader });
 const OrgAdminPanel = dynamic(() => import("./OrgAdminPanel").then((m) => m.OrgAdminPanel), { ssr: false, loading: TabLoader });
+const InviteModal = dynamic(() => import("./InviteModal").then((m) => m.InviteModal), { ssr: false });
 const AutomationHub = dynamic(() => import("./AutomationHub").then((m) => m.AutomationHub), { ssr: false, loading: TabLoader });
 const SecurityModal = dynamic(() => import("./SecurityModal").then((m) => m.SecurityModal), { ssr: false });
 const DMFloatPopup = dynamic(() => import("./DMFloatPopup").then((m) => m.DMFloatPopup), { ssr: false });
@@ -117,6 +120,10 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const [allUsers, setAllUsers] = useState<UserSummary[]>([]);
   const [groups, setGroups] = useState<WorkGroupSummary[]>([]);
   const [permCatalog, setPermCatalog] = useState<PermissionDef[]>([]);
+  const [organization, setOrganization] = useState<OrganizationDTO | null>(null);
+  const [hasOrganization, setHasOrganization] = useState<boolean>(true);
+  const [smtpConfigured, setSmtpConfigured] = useState<boolean>(false);
+  const [showInviteModal, setShowInviteModal] = useState<boolean>(false);
   const [dms, setDms] = useState<ChannelDTO[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string>(() => {
     const cached = readCachedLocalState(initialUser.id);
@@ -257,18 +264,22 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   async function loadWorkspace() {
     setWorkspaceError("");
     try {
-      const [wgRes, uRes, nRes, dmRes, stRes] = await Promise.all([
+      const [wgRes, uRes, nRes, dmRes, stRes, orgRes] = await Promise.all([
         api.listWorkGroups(),
         api.listUsers(),
         api.listNotifications(),
         api.listDMs().catch(() => ({ dms: [] as ChannelDTO[], online_user_ids: [] as string[] })),
         api.getWorkspaceState().catch(() => ({ state: null as UserWorkspaceStateDTO | null, cache: "err" })),
+        api.getOrganization().catch(() => ({ has_organization: true, organization: null as OrganizationDTO | null, smtp_configured: false })),
       ]);
       setGroups(wgRes.work_groups);
       setPermCatalog(wgRes.permission_catalog);
       setAllUsers(uRes.users);
       setNotifications(nRes.notifications);
       setDms(dmRes.dms);
+      setOrganization(orgRes.organization);
+      setHasOrganization(orgRes.has_organization);
+      setSmtpConfigured(orgRes.smtp_configured);
       if (dmRes.online_user_ids && dmRes.online_user_ids.length > 0) {
         setOnlineUserIds(new Set(dmRes.online_user_ids));
       }
@@ -1132,7 +1143,9 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           <div className={`flex items-center gap-3 min-w-0 ${collapsedSidebar ? "md:justify-center" : ""}`}>
             <OpenWorkLogo size={32} />
             <div className={collapsedSidebar ? "md:hidden min-w-0" : "min-w-0"}>
-              <p className="text-[15px] font-bold tracking-tight leading-none text-white">OpenWork</p>
+              <p className="text-[15px] font-bold tracking-tight leading-none text-white truncate max-w-[130px]">
+                {organization?.name || "OpenWork"}
+              </p>
               <p className="text-xs text-zinc-300 mt-1 truncate max-w-[125px]">
                 {activeGroup?.name || "Workspace"}
               </p>
@@ -1144,6 +1157,17 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               collapsedSidebar ? "md:flex-col md:w-full md:items-center" : ""
             }`}
           >
+            {(user.is_org_owner || canManageUsers) && (
+              <button
+                type="button"
+                onClick={() => setShowInviteModal(true)}
+                title="Invite Teammates (Link & Email)"
+                aria-label="Invite Teammates"
+                className="p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl hover:bg-indigo-500/20 text-indigo-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+              >
+                <UserPlus className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowPalette(true)}
@@ -2019,6 +2043,32 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
             </button>
           </div>
         )}
+        {user.is_org_owner && !hasOrganization && tab !== "admin" && (
+          <div
+            role="status"
+            className="px-4 py-2 border-b border-indigo-500/35 bg-indigo-500/12 flex items-center justify-between gap-3 text-xs text-indigo-100 shrink-0"
+          >
+            <span className="truncate">
+              <strong>Finish Organization Setup:</strong> Name your organization, set invite policy, and invite teammates by link or email.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowInviteModal(true)}
+                className="rounded-lg border border-indigo-400/40 bg-indigo-500/20 hover:bg-indigo-500/30 px-2.5 py-1 text-[11px] font-medium text-white transition"
+              >
+                Invite People
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab("admin")}
+                className="rounded-lg bg-white hover:bg-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 transition"
+              >
+                Setup Org
+              </button>
+            </div>
+          </div>
+        )}
         {/* Mobile PWA Top Header */}
         <div className="md:hidden px-4 py-2.5 border-b border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between gap-2">
           <button
@@ -2266,6 +2316,21 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               <OrgAdminPanel
                 users={allUsers}
                 onUsersChanged={() => api.listUsers().then((r) => setAllUsers(r.users))}
+                groups={groups}
+                activeGroupId={activeGroupId}
+                organization={organization}
+                smtpConfigured={smtpConfigured}
+                onOrganizationChanged={() => void loadWorkspace()}
+                onWorkspaceRefresh={() =>
+                  void loadWorkspace().then(() => {
+                    if (activeGroupId) void loadGroupData(activeGroupId);
+                  })
+                }
+                onOpenInviteModal={() => setShowInviteModal(true)}
+                onOpenRolesTab={(gid) => {
+                  setActiveGroupId(gid);
+                  setTab("roles");
+                }}
               />
             )}
           </>
@@ -2406,6 +2471,16 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           />
         );
       })()}
+
+      <InviteModal
+        open={showInviteModal}
+        onClose={() => setShowInviteModal(false)}
+        orgName={organization?.name || "OpenWork"}
+        groups={groups}
+        defaultGroupId={activeGroupId || organization?.default_group_id || groups[0]?.id}
+        channelsByGroup={activeGroupId ? { [activeGroupId]: groupChannels } : {}}
+        rolesByGroup={activeGroupId ? { [activeGroupId]: groupRoles } : {}}
+      />
 
       {/* Work Group Settings Modal */}
       {showGroupSettings && activeGroup && (

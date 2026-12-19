@@ -22,6 +22,14 @@ export default function HomePage() {
   const [authNotice, setAuthNotice] = useState("");
   const [user, setUser] = useState<UserSummary | null>(null);
   const [twoFA, setTwoFA] = useState(false);
+  const [inviteParam, setInviteParam] = useState("");
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const code = new URLSearchParams(window.location.search).get("invite") || "";
+      if (code.trim()) setInviteParam(code.trim().toUpperCase());
+    }
+  }, []);
 
   const bootSession = useCallback(async () => {
     setLoading(true);
@@ -157,6 +165,7 @@ export default function HomePage() {
     return (
       <AuthView
         notice={authNotice}
+        initialInviteCode={inviteParam}
         onAuthenticated={async (loggedInUser) => {
           setAuthNotice("");
           setSessionExpired(false);

@@ -67,11 +67,13 @@ func NewApp(cfg *config.Config, pool *pgxpool.Pool, store *storage.Store, hub *w
 
 	// Public Auth endpoints with tight per-IP rate limiting
 	auth := v1.Group("/auth", authLimiter.Middleware("auth"))
+	auth.Get("/bootstrap", env.GetAuthBootstrap)
 	auth.Post("/register", env.Register)
 	auth.Post("/login", env.Login)
 	auth.Post("/2fa/verify", env.Verify2FALogin)
 	auth.Post("/refresh", env.Refresh)
 	auth.Post("/logout", env.Logout)
+	v1.Get("/invites/preview/:code", authLimiter.Middleware("invite_preview"), env.PreviewInvite)
 	v1.Get("/integrations/gdrive/callback", env.GoogleDriveCallback)
 	v1.Get("/work-groups/:groupId/assets/:assetId/gdrive-stream", env.StreamGoogleDrive)
 	v1.Post("/webhooks/gitea", env.HandleGiteaWebhook)
@@ -102,6 +104,15 @@ func NewApp(cfg *config.Config, pool *pgxpool.Pool, store *storage.Store, hub *w
 
 	// Global Search
 	protected.Get("/search", env.GlobalSearch)
+
+	// Organization Governance & Shareable/Email Invites
+	protected.Get("/organization", env.GetOrganization)
+	protected.Put("/organization", env.UpsertOrganization)
+	protected.Get("/invites", env.ListInvites)
+	protected.Post("/invites", env.CreateInvites)
+	protected.Post("/invites/accept", env.AcceptInvite)
+	protected.Post("/invites/:inviteId/resend", env.ResendInvite)
+	protected.Delete("/invites/:inviteId", env.RevokeInvite)
 
 	// Users & Presence
 	protected.Get("/users", env.ListUsers)

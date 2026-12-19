@@ -4,36 +4,107 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  Building2,
   Check,
   CheckCircle2,
   Copy,
   Download,
   GitCommit,
+  Globe,
   HardDrive,
+  Hash,
+  Link2,
+  Lock,
+  Mail,
+  Plus,
   Power,
   RefreshCw,
   Search,
+  Send,
+  Shield,
   ShieldAlert,
+  Trash2,
   UserPlus,
   Users,
+  Volume2,
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type {
-  AuditLogDTO,
-  PushEventDTO,
-  SystemStatusResponse,
-  UserSummary,
+import {
+  PERM,
+  type AuditLogDTO,
+  type ChannelDTO,
+  type MemberDTO,
+  type OrgInviteDTO,
+  type OrganizationDTO,
+  type PushEventDTO,
+  type RoleDTO,
+  type SystemStatusResponse,
+  type UserSummary,
+  type WorkGroupSummary,
 } from "@/lib/types";
+import { RoleBadge } from "./IdentityBadges";
 import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
 import { PersonalizedAvatar, formatSpecialTag } from "./UserProfileUI";
+
+const OWNER_ROLE_PRESETS = {
+  admin: PERM.ADMINISTRATOR,
+  lead:
+    PERM.VIEW_GROUP |
+    PERM.MANAGE_GROUP |
+    PERM.MANAGE_USERS |
+    PERM.VIEW_DOCS |
+    PERM.EDIT_DOCS |
+    PERM.VIEW_TASKS |
+    PERM.MANAGE_TASKS |
+    PERM.SEND_MESSAGES |
+    PERM.ATTACH_FILES |
+    PERM.VIEW_ASSETS |
+    PERM.EDIT_ASSETS |
+    PERM.VOICE_CONNECT |
+    PERM.VIDEO_STREAM |
+    PERM.GIT_READ |
+    PERM.GIT_WRITE,
+  builder:
+    PERM.VIEW_GROUP |
+    PERM.VIEW_DOCS |
+    PERM.EDIT_DOCS |
+    PERM.VIEW_TASKS |
+    PERM.MANAGE_TASKS |
+    PERM.SEND_MESSAGES |
+    PERM.ATTACH_FILES |
+    PERM.VIEW_ASSETS |
+    PERM.VOICE_CONNECT |
+    PERM.VIDEO_STREAM |
+    PERM.GIT_READ |
+    PERM.GIT_WRITE,
+  contributor:
+    PERM.VIEW_GROUP |
+    PERM.VIEW_DOCS |
+    PERM.EDIT_DOCS |
+    PERM.VIEW_TASKS |
+    PERM.SEND_MESSAGES |
+    PERM.ATTACH_FILES |
+    PERM.VIEW_ASSETS |
+    PERM.VOICE_CONNECT |
+    PERM.VIDEO_STREAM,
+  viewer: PERM.VIEW_GROUP | PERM.VIEW_DOCS | PERM.VIEW_TASKS | PERM.VIEW_ASSETS,
+} as const;
 
 interface OrgAdminPanelProps {
   users: UserSummary[];
   onUsersChanged: () => void;
+  groups?: WorkGroupSummary[];
+  activeGroupId?: string;
+  organization?: OrganizationDTO | null;
+  smtpConfigured?: boolean;
+  onOrganizationChanged?: () => void;
+  onWorkspaceRefresh?: () => void;
+  onOpenInviteModal?: () => void;
+  onOpenRolesTab?: (groupId: string) => void;
 }
 
-type AdminSection = "all" | "infrastructure" | "users" | "git" | "audit";
+type AdminSection = "all" | "org_invites" | "governance" | "infrastructure" | "users" | "git" | "audit";
 type AuditCategory =
   | "all"
   | "auth"
@@ -85,7 +156,18 @@ function escapeCsvCell(value: unknown): string {
   return str;
 }
 
-export function OrgAdminPanel({ users, onUsersChanged }: OrgAdminPanelProps) {
+export function OrgAdminPanel({
+  users,
+  onUsersChanged,
+  groups = [],
+  activeGroupId = "",
+  organization = null,
+  smtpConfigured: initialSmtp = false,
+  onOrganizationChanged,
+  onWorkspaceRefresh,
+  onOpenInviteModal,
+  onOpenRolesTab,
+}: OrgAdminPanelProps) {
   const [logs, setLogs] = useState<AuditLogDTO[]>([]);
   const [pushEvents, setPushEvents] = useState<PushEventDTO[]>([]);
   const [systemStatus, setSystemStatus] = useState<SystemStatusResponse | null>(null);
@@ -96,6 +178,64 @@ export function OrgAdminPanel({ users, onUsersChanged }: OrgAdminPanelProps) {
   const [activeSection, setActiveSection] = useState<AdminSection>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [auditCategory, setAuditCategory] = useState<AuditCategory>("all");
+
+  const [orgName, setOrgName] = useState(organization?.name || "");
+  const [orgSlug, setOrgSlug] = useState(organization?.slug || "");
+  const [orgIndustry, setOrgIndustry] = useState(organization?.industry || "Engineering & Product");
+  const [orgTeamSize, setOrgTeamSize] = useState(organization?.team_size || "1-10");
+  const [orgAccent, setOrgAccent] = useState(organization?.accent_color || "#6366f1");
+  const [orgRegMode, setOrgRegMode] = useState<"invite_only" | "open">(organization?.registration_mode || "invite_only");
+  const [orgDefaultGroupId, setOrgDefaultGroupId] = useState(organization?.default_group_id || groups[0]?.id || "");
+  const [orgDesc, setOrgDesc] = useState(organization?.description || "");
+  const [savingOrg, setSavingOrg] = useState(false);
+
+  const [invites, setInvites] = useState<OrgInviteDTO[]>([]);
+  const [smtpConfigured, setSmtpConfigured] = useState(initialSmtp);
+  const [inviteGroupId, setInviteGroupId] = useState(activeGroupId || groups[0]?.id || "");
+  const [inviteRoleId, setInviteRoleId] = useState("");
+  const [inviteGroupRoles, setInviteGroupRoles] = useState<RoleDTO[]>([]);
+  const [inviteEmails, setInviteEmails] = useState("");
+  const [inviteNote, setInviteNote] = useState("");
+  const [creatingInvite, setCreatingInvite] = useState(false);
+
+  const [govGroupId, setGovGroupId] = useState(activeGroupId || groups[0]?.id || "");
+  const [govChannels, setGovChannels] = useState<ChannelDTO[]>([]);
+  const [govRoles, setGovRoles] = useState<RoleDTO[]>([]);
+  const [govMembers, setGovMembers] = useState<MemberDTO[]>([]);
+  const [chName, setChName] = useState("");
+  const [chKind, setChKind] = useState<"text" | "voice" | "git_feed">("text");
+  const [chVis, setChVis] = useState<"open" | "private">("open");
+  const [chTopic, setChTopic] = useState("");
+  const [chRoleIds, setChRoleIds] = useState<string[]>([]);
+  const [chMemberIds, setChMemberIds] = useState<string[]>([]);
+  const [creatingChannel, setCreatingChannel] = useState(false);
+  const [quickRoleName, setQuickRoleName] = useState("");
+  const [quickRoleColor, setQuickRoleColor] = useState("#6366f1");
+  const [quickRolePreset, setQuickRolePreset] = useState<keyof typeof OWNER_ROLE_PRESETS>("builder");
+  const [creatingRole, setCreatingRole] = useState(false);
+  const [assigningUserId, setAssigningUserId] = useState("");
+
+  useEffect(() => {
+    if (organization) {
+      setOrgName(organization.name);
+      setOrgSlug(organization.slug);
+      setOrgIndustry(organization.industry || "Engineering & Product");
+      setOrgTeamSize(organization.team_size || "1-10");
+      setOrgAccent(organization.accent_color || "#6366f1");
+      setOrgRegMode(organization.registration_mode || "invite_only");
+      setOrgDefaultGroupId(organization.default_group_id || groups[0]?.id || "");
+      setOrgDesc(organization.description || "");
+    }
+  }, [organization, groups]);
+
+  useEffect(() => {
+    if (!govGroupId && (activeGroupId || groups[0]?.id)) {
+      setGovGroupId(activeGroupId || groups[0]?.id || "");
+    }
+    if (!inviteGroupId && (activeGroupId || groups[0]?.id)) {
+      setInviteGroupId(activeGroupId || groups[0]?.id || "");
+    }
+  }, [activeGroupId, groups, govGroupId, inviteGroupId]);
 
   const [email, setEmail] = useState("");
   const [username, setUsername] = useState("");
@@ -114,14 +254,19 @@ export function OrgAdminPanel({ users, onUsersChanged }: OrgAdminPanelProps) {
       setLoadingTelemetry(true);
     }
     try {
-      const [logRes, pushRes, statusRes] = await Promise.allSettled([
+      const [logRes, pushRes, statusRes, invRes] = await Promise.allSettled([
         api.listAuditLogs(),
         api.listGlobalPushEvents(),
         api.getSystemStatus(),
+        api.listInvites(),
       ]);
       if (logRes.status === "fulfilled") setLogs(logRes.value.audit_logs);
       if (pushRes.status === "fulfilled") setPushEvents(pushRes.value.push_events);
       if (statusRes.status === "fulfilled") setSystemStatus(statusRes.value);
+      if (invRes.status === "fulfilled") {
+        setInvites(invRes.value.invites);
+        setSmtpConfigured(invRes.value.smtp_configured);
+      }
       setLastUpdated(new Date());
     } finally {
       setLoadingTelemetry(false);
@@ -132,6 +277,179 @@ export function OrgAdminPanel({ users, onUsersChanged }: OrgAdminPanelProps) {
   useEffect(() => {
     loadTelemetry(false);
   }, [loadTelemetry]);
+
+  const loadGovernanceGroup = useCallback(async (gid: string) => {
+    if (!gid) return;
+    const [chRes, rRes, mRes] = await Promise.allSettled([
+      api.listChannels(gid),
+      api.listRoles(gid),
+      api.listMembers(gid),
+    ]);
+    if (chRes.status === "fulfilled") setGovChannels(chRes.value.channels);
+    if (rRes.status === "fulfilled") setGovRoles(rRes.value.roles);
+    if (mRes.status === "fulfilled") setGovMembers(mRes.value.members);
+  }, []);
+
+  useEffect(() => {
+    if (govGroupId) void loadGovernanceGroup(govGroupId);
+  }, [govGroupId, loadGovernanceGroup]);
+
+  useEffect(() => {
+    if (!inviteGroupId) return;
+    api
+      .listRoles(inviteGroupId)
+      .then((res) => {
+        setInviteGroupRoles(res.roles);
+        const def = res.roles.find((r) => r.is_default) || res.roles[res.roles.length - 1];
+        setInviteRoleId((cur) => (res.roles.some((r) => r.id === cur) ? cur : def?.id || ""));
+      })
+      .catch(() => setInviteGroupRoles([]));
+  }, [inviteGroupId]);
+
+  async function handleSaveOrganization(e: React.FormEvent) {
+    e.preventDefault();
+    if (!orgName.trim()) return;
+    setErr("");
+    setSuccessMsg("");
+    setSavingOrg(true);
+    try {
+      await api.upsertOrganization({
+        name: orgName.trim(),
+        slug: orgSlug.trim() || undefined,
+        description: orgDesc.trim(),
+        industry: orgIndustry,
+        team_size: orgTeamSize,
+        accent_color: orgAccent,
+        registration_mode: orgRegMode,
+        default_group_id: orgDefaultGroupId || null,
+      });
+      setSuccessMsg(`Saved organization profile "${orgName.trim()}" (${orgRegMode}).`);
+      onOrganizationChanged?.();
+      await loadTelemetry(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to save organization");
+    } finally {
+      setSavingOrg(false);
+    }
+  }
+
+  async function handleCreateQuickInvites(e: React.FormEvent) {
+    e.preventDefault();
+    if (!inviteGroupId) return;
+    setErr("");
+    setSuccessMsg("");
+    setCreatingInvite(true);
+    try {
+      const emailList = inviteEmails
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      const res = await api.createInvites({
+        work_group_id: inviteGroupId,
+        role_id: inviteRoleId || undefined,
+        emails: emailList,
+        note: inviteNote.trim(),
+        expires_hours: 168,
+        send_email: emailList.length > 0,
+      });
+      setSmtpConfigured(res.smtp_configured);
+      setInviteEmails("");
+      if (res.invites.length === 1 && !res.invites[0].email) {
+        handleCopyRef(`inv:${res.invites[0].id}`, res.invites[0].invite_url);
+        setSuccessMsg(`Generated & copied invite link: ${res.invites[0].invite_url}`);
+      } else {
+        setSuccessMsg(`Created ${res.invites.length} email invite(s) cleanly.`);
+      }
+      await loadTelemetry(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to create invite");
+    } finally {
+      setCreatingInvite(false);
+    }
+  }
+
+  async function handleCreateGovChannel(e: React.FormEvent) {
+    e.preventDefault();
+    if (!govGroupId || !chName.trim()) return;
+    setErr("");
+    setSuccessMsg("");
+    setCreatingChannel(true);
+    try {
+      const res = await api.createChannel(govGroupId, {
+        name: chName.trim(),
+        kind: chKind,
+        visibility: chVis,
+        topic: chTopic.trim(),
+        allowed_role_ids: chVis === "private" ? chRoleIds : [],
+        member_ids: chVis === "private" ? chMemberIds : [],
+      });
+      setChName("");
+      setChTopic("");
+      setChRoleIds([]);
+      setChMemberIds([]);
+      setSuccessMsg(`Created ${res.channel.visibility} ${res.channel.kind} channel #${res.channel.name}.`);
+      await loadGovernanceGroup(govGroupId);
+      onWorkspaceRefresh?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to create channel");
+    } finally {
+      setCreatingChannel(false);
+    }
+  }
+
+  async function handleDeleteGovChannel(channelId: string, name: string) {
+    if (!govGroupId) return;
+    setErr("");
+    try {
+      await api.deleteChannel(govGroupId, channelId);
+      setSuccessMsg(`Deleted channel ${name}.`);
+      await loadGovernanceGroup(govGroupId);
+      onWorkspaceRefresh?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to delete channel");
+    }
+  }
+
+  async function handleQuickCreateRole(e: React.FormEvent) {
+    e.preventDefault();
+    if (!govGroupId || !quickRoleName.trim()) return;
+    setErr("");
+    setSuccessMsg("");
+    setCreatingRole(true);
+    try {
+      const posMap = { admin: 95, lead: 80, builder: 60, contributor: 45, viewer: 20 } as const;
+      await api.createRole(govGroupId, {
+        name: quickRoleName.trim(),
+        color: quickRoleColor,
+        permissions: OWNER_ROLE_PRESETS[quickRolePreset],
+        position: posMap[quickRolePreset],
+      });
+      setSuccessMsg(`Created Discord role "${quickRoleName.trim()}".`);
+      setQuickRoleName("");
+      await loadGovernanceGroup(govGroupId);
+      onWorkspaceRefresh?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to create role");
+    } finally {
+      setCreatingRole(false);
+    }
+  }
+
+  async function handleAssignUserRole(userId: string, roleId: string) {
+    if (!govGroupId || !roleId) return;
+    setErr("");
+    setAssigningUserId(userId);
+    try {
+      await api.assignMember(govGroupId, userId, roleId);
+      setSuccessMsg("Updated Discord role assignment cleanly.");
+      await loadGovernanceGroup(govGroupId);
+      onWorkspaceRefresh?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to assign role");
+    } finally {
+      setAssigningUserId("");
+    }
+  }
 
   async function handleCreateUser(e: React.FormEvent) {
     e.preventDefault();
@@ -358,6 +676,8 @@ export function OrgAdminPanel({ users, onUsersChanged }: OrgAdminPanelProps) {
           {(
             [
               ["all", "All Sections"],
+              ["org_invites", `Org & Invites (${invites.filter((i) => !i.revoked_at).length})`],
+              ["governance", "Channels & Roles"],
               ["infrastructure", "System & Backups"],
               ["users", `Users (${filteredUsers.length})`],
               ["git", `Git Push Audit (${filteredPushEvents.length})`],
@@ -444,6 +764,462 @@ export function OrgAdminPanel({ users, onUsersChanged }: OrgAdminPanelProps) {
             size={34}
           />
         </div>
+      )}
+
+      {/* Organization Profile & Team Invites */}
+      {(activeSection === "all" || activeSection === "org_invites") && (
+        <section aria-label="Organization and Team Invites" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Building2 className="w-5 h-5 text-indigo-400" />
+              <h2 className="text-xl font-bold tracking-tight text-white">
+                Organization Identity &amp; Team Invites
+              </h2>
+            </div>
+            {onOpenInviteModal && (
+              <button
+                type="button"
+                onClick={onOpenInviteModal}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 hover:bg-indigo-500/25 px-3.5 py-2 text-xs font-semibold text-indigo-100 transition"
+              >
+                <Link2 className="w-3.5 h-3.5" />
+                <span>Open Invite Wizard</span>
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            {/* Organization Settings Card */}
+            <form
+              onSubmit={handleSaveOrganization}
+              className="xl:col-span-5 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs"
+            >
+              <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+                <span className="text-sm font-semibold text-white">Organization Setup</span>
+                <span className="text-[11px] font-mono text-zinc-400">
+                  {orgRegMode === "invite_only" ? "Invite-Only" : "Open Sign-up"}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">Organization Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    placeholder="Aanandham Studio"
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">Slug</label>
+                  <input
+                    type="text"
+                    value={orgSlug}
+                    onChange={(e) => setOrgSlug(e.target.value)}
+                    placeholder="aanandham-studio"
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">Industry</label>
+                  <input
+                    type="text"
+                    value={orgIndustry}
+                    onChange={(e) => setOrgIndustry(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">Default Server on Join</label>
+                  <select
+                    value={orgDefaultGroupId}
+                    onChange={(e) => setOrgDefaultGroupId(e.target.value)}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="">First active group</option>
+                    {groups.map((g) => (
+                      <option key={g.id} value={g.id}>{g.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">Registration Policy</label>
+                  <select
+                    value={orgRegMode}
+                    onChange={(e) => setOrgRegMode(e.target.value as "invite_only" | "open")}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="invite_only">Invite-Only (Recommended)</option>
+                    <option value="open">Open Self-Registration</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">Brand Color</label>
+                  <div className="flex items-center gap-2">
+                    <input type="color" value={orgAccent} onChange={(e) => setOrgAccent(e.target.value)} className="w-9 h-8 rounded bg-transparent cursor-pointer" />
+                    <span className="font-mono text-zinc-400">{orgAccent}</span>
+                  </div>
+                </div>
+              </div>
+              <input
+                type="text"
+                value={orgDesc}
+                onChange={(e) => setOrgDesc(e.target.value)}
+                placeholder="Organization mission or tagline..."
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+              />
+              <button
+                type="submit"
+                disabled={savingOrg}
+                className="w-full rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 py-2.5 text-xs font-semibold text-zinc-950 transition"
+              >
+                {savingOrg ? "Saving..." : organization ? "Update Organization Settings" : "Create Organization"}
+              </button>
+            </form>
+
+            {/* Quick Link & Email Invite Studio */}
+            <div className="xl:col-span-7 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-4 text-xs">
+              <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
+                <span className="text-sm font-semibold text-white">Send Email Invites or Generate Copyable Links</span>
+                <span className="text-[11px] text-zinc-400">
+                  {smtpConfigured ? "SMTP Email Active" : "Copyable Links + Email App Drafts"}
+                </span>
+              </div>
+
+              <form onSubmit={handleCreateQuickInvites} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <select
+                    value={inviteGroupId}
+                    onChange={(e) => setInviteGroupId(e.target.value)}
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  >
+                    {groups.map((g) => (
+                      <option key={g.id} value={g.id}>Server: {g.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={inviteRoleId}
+                    onChange={(e) => setInviteRoleId(e.target.value)}
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  >
+                    {inviteGroupRoles
+                      .slice()
+                      .sort((a, b) => b.position - a.position)
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>Role: {r.name}</option>
+                      ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={inviteEmails}
+                    onChange={(e) => setInviteEmails(e.target.value)}
+                    placeholder="Emails (leave empty for reusable copyable link)"
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                  <input
+                    type="text"
+                    value={inviteNote}
+                    onChange={(e) => setInviteNote(e.target.value)}
+                    placeholder="Optional welcome message..."
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={creatingInvite || !inviteGroupId}
+                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white transition"
+                >
+                  {inviteEmails.trim() ? <Send className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                  <span>
+                    {creatingInvite
+                      ? "Creating..."
+                      : inviteEmails.trim()
+                        ? "Create & Send Email Invites"
+                        : "Generate & Copy Invite Link"}
+                  </span>
+                </button>
+              </form>
+
+              <div className="space-y-2 max-h-56 overflow-y-auto ow-scroll-gutter pt-1">
+                {invites.slice(0, 12).map((inv) => {
+                  const expired = Boolean(inv.expires_at && new Date(inv.expires_at).getTime() < Date.now());
+                  const inactive = Boolean(inv.revoked_at) || expired;
+                  return (
+                    <div
+                      key={inv.id}
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
+                        inactive ? "border-zinc-800/50 bg-zinc-950/40 opacity-60" : "border-zinc-800 bg-zinc-950/90"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-semibold text-indigo-300">{inv.code}</span>
+                          {inv.role_name && <RoleBadge compact roleName={inv.role_name} roleColor={inv.role_color} />}
+                          {inv.email && <span className="text-zinc-200">{inv.email}</span>}
+                          <span className="text-[11px] font-mono text-zinc-400">
+                            ({inv.use_count}/{inv.max_uses === 0 ? "∞" : inv.max_uses})
+                          </span>
+                        </div>
+                        <p className="font-mono text-[11px] text-zinc-500 truncate">{inv.invite_url}</p>
+                      </div>
+                      {!inactive && (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleCopyRef(`inv:${inv.id}`, inv.invite_url)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-[11px] text-white"
+                          >
+                            {copiedId === `inv:${inv.id}` ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            <span>{copiedId === `inv:${inv.id}` ? "Copied" : "Copy"}</span>
+                          </button>
+                          {inv.email && (
+                            <a
+                              href={`mailto:${encodeURIComponent(inv.email)}?subject=${encodeURIComponent(`Join ${orgName || "OpenWork"}`)}&body=${encodeURIComponent(`Accept your invite here:\n${inv.invite_url}\n\nCode: ${inv.code}`)}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/35 bg-indigo-500/15 hover:bg-indigo-500/25 px-2.5 py-1 text-[11px] text-indigo-200"
+                            >
+                              <Mail className="w-3 h-3" /> Email
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => api.revokeInvite(inv.id).then(() => loadTelemetry(true)).catch(() => {})}
+                            className="rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 px-2 py-1 text-[11px] text-red-300"
+                          >
+                            Revoke
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+                {invites.length === 0 && (
+                  <p className="text-xs text-zinc-500 text-center py-4">No invite links generated yet.</p>
+                )}
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Discord-Style Channel & Role Studio */}
+      {(activeSection === "all" || activeSection === "governance") && groups.length > 0 && (
+        <section aria-label="Discord Channels and Roles Governance" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <Shield className="w-5 h-5 text-emerald-400" />
+              <h2 className="text-xl font-bold tracking-tight text-white">
+                Channels &amp; Discord Role Governance
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={govGroupId}
+                onChange={(e) => setGovGroupId(e.target.value)}
+                className="rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-white"
+              >
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    Server: {g.name} ({g.visibility})
+                  </option>
+                ))}
+              </select>
+              {onOpenRolesTab && govGroupId && (
+                <button
+                  type="button"
+                  onClick={() => onOpenRolesTab(govGroupId)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition"
+                >
+                  <Shield className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Full Discord Permission Matrix</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            {/* Create Channel with Role Permissions */}
+            <div className="xl:col-span-6 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs">
+              <h3 className="text-sm font-semibold text-white">Create Text / Voice / Git Channel</h3>
+              <form onSubmit={handleCreateGovChannel} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <input
+                    type="text"
+                    required
+                    value={chName}
+                    onChange={(e) => setChName(e.target.value)}
+                    placeholder={chKind === "voice" ? "Standup Lounge" : "release-ops"}
+                    className="sm:col-span-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                  <select
+                    value={chKind}
+                    onChange={(e) => setChKind(e.target.value as "text" | "voice" | "git_feed")}
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="text">Text (#)</option>
+                    <option value="voice">Voice &amp; Video</option>
+                    <option value="git_feed">Git Webhook Feed</option>
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={chTopic}
+                    onChange={(e) => setChTopic(e.target.value)}
+                    placeholder="Channel topic or description..."
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                  <select
+                    value={chVis}
+                    onChange={(e) => setChVis(e.target.value as "open" | "private")}
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="open">Open to Server</option>
+                    <option value="private">Private (Specific Roles / Members)</option>
+                  </select>
+                </div>
+
+                {chVis === "private" && (
+                  <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3">
+                    <p className="text-[11px] font-medium text-amber-300">Allowed Discord Roles</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {govRoles.map((r) => {
+                        const sel = chRoleIds.includes(r.id);
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => setChRoleIds((prev) => (sel ? prev.filter((x) => x !== r.id) : [...prev, r.id]))}
+                            style={sel ? { borderColor: r.color, backgroundColor: `${r.color}25` } : undefined}
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] ${sel ? "text-white font-semibold" : "border-zinc-800 text-zinc-400"}`}
+                          >
+                            {r.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <p className="text-[11px] font-medium text-zinc-400 pt-1">Allowed Individual Members</p>
+                    <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                      {users.filter((u) => u.is_active).map((u) => {
+                        const sel = chMemberIds.includes(u.id);
+                        return (
+                          <button
+                            key={u.id}
+                            type="button"
+                            onClick={() => setChMemberIds((prev) => (sel ? prev.filter((x) => x !== u.id) : [...prev, u.id]))}
+                            className={`rounded-full border px-2 py-0.5 text-[11px] ${sel ? "border-indigo-400 bg-indigo-500/20 text-white" : "border-zinc-800 text-zinc-400"}`}
+                          >
+                            @{u.username}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={creatingChannel}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-zinc-950 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{creatingChannel ? "Creating..." : "Create Channel"}</span>
+                </button>
+              </form>
+
+              <div className="space-y-1.5 max-h-44 overflow-y-auto ow-scroll-gutter pt-2 border-t border-zinc-800/80">
+                {govChannels.map((c) => (
+                  <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-1.5">
+                    <span className="inline-flex items-center gap-2 text-zinc-200 truncate">
+                      {c.kind === "voice" ? <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> : <Hash className="w-3.5 h-3.5 text-indigo-400" />}
+                      <span className="font-medium truncate">{c.name}</span>
+                      {c.visibility === "private" ? <Lock className="w-3 h-3 text-amber-400" /> : <Globe className="w-3 h-3 text-zinc-500" />}
+                      {(c.allowed_role_ids?.length || 0) > 0 && (
+                        <span className="text-[10px] text-amber-200 bg-amber-500/15 rounded px-1.5 py-0.5">
+                          {c.allowed_role_ids?.length} role(s)
+                        </span>
+                      )}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteGovChannel(c.id, c.name)}
+                      className="text-zinc-500 hover:text-red-300 p-1"
+                      title="Delete channel"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Quick Discord Role Builder */}
+            <div className="xl:col-span-6 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs">
+              <h3 className="text-sm font-semibold text-white">Create Discord-Style Role</h3>
+              <form onSubmit={handleQuickCreateRole} className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={quickRoleName}
+                    onChange={(e) => setQuickRoleName(e.target.value)}
+                    placeholder="Role name (e.g. Moderator, QA Lead)"
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                  <select
+                    value={quickRolePreset}
+                    onChange={(e) => setQuickRolePreset(e.target.value as keyof typeof OWNER_ROLE_PRESETS)}
+                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  >
+                    <option value="admin">Group Admin (Full Access)</option>
+                    <option value="lead">Lead (Manage Channels &amp; Users)</option>
+                    <option value="builder">Builder (Docs, Tasks, Git, Voice)</option>
+                    <option value="contributor">Contributor (Chat, Docs, Media)</option>
+                    <option value="viewer">Viewer (Read Only)</option>
+                  </select>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-zinc-400">Role Color:</span>
+                    <input type="color" value={quickRoleColor} onChange={(e) => setQuickRoleColor(e.target.value)} className="w-8 h-7 rounded bg-transparent cursor-pointer" />
+                    <span className="font-mono text-zinc-400">{quickRoleColor}</span>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={creatingRole}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-zinc-950 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{creatingRole ? "Creating..." : "Create Role"}</span>
+                  </button>
+                </div>
+              </form>
+
+              <div className="flex flex-wrap gap-2 pt-2 border-t border-zinc-800/80">
+                {govRoles.map((r) => (
+                  <div
+                    key={r.id}
+                    style={{ borderColor: `${r.color}55`, backgroundColor: `${r.color}18` }}
+                    className="inline-flex items-center gap-2 rounded-xl border px-3 py-1.5"
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />
+                    <span className="font-medium text-white">{r.name}</span>
+                    <span className="font-mono text-[10px] text-zinc-400">Lvl {r.position}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
       )}
 
       {/* Infrastructure & Encrypted Backup Readiness */}
@@ -604,6 +1380,7 @@ export function OrgAdminPanel({ users, onUsersChanged }: OrgAdminPanelProps) {
                   <th scope="col" className="px-4 py-3.5 font-semibold">Member</th>
                   <th scope="col" className="px-4 py-3.5 font-semibold">Email</th>
                   <th scope="col" className="px-4 py-3.5 font-semibold">Authority</th>
+                  <th scope="col" className="px-4 py-3.5 font-semibold">Role in Server</th>
                   <th scope="col" className="px-4 py-3.5 font-semibold">Account State</th>
                   <th scope="col" className="px-4 py-3.5 font-semibold text-right">Action</th>
                 </tr>
@@ -635,6 +1412,28 @@ export function OrgAdminPanel({ users, onUsersChanged }: OrgAdminPanelProps) {
                         <span className="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-900 text-zinc-300 px-2.5 py-0.5 text-[11px] font-medium">
                           Member
                         </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      {govGroupId && govRoles.length > 0 ? (() => {
+                        const curMem = govMembers.find((m) => m.user_id === u.id);
+                        return (
+                          <select
+                            disabled={assigningUserId === u.id}
+                            value={curMem?.role_id || ""}
+                            onChange={(e) => {
+                              if (e.target.value) void handleAssignUserRole(u.id, e.target.value);
+                            }}
+                            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100"
+                          >
+                            <option value="">{curMem ? curMem.role_name : "Assign role..."}</option>
+                            {govRoles.map((r) => (
+                              <option key={r.id} value={r.id}>{r.name}</option>
+                            ))}
+                          </select>
+                        );
+                      })() : (
+                        <span className="text-xs text-zinc-500">—</span>
                       )}
                     </td>
                     <td className="px-4 py-3">
@@ -678,7 +1477,7 @@ export function OrgAdminPanel({ users, onUsersChanged }: OrgAdminPanelProps) {
                 ))}
                 {filteredUsers.length === 0 && (
                   <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-sm text-zinc-400">
+                    <td colSpan={6} className="px-4 py-8 text-center text-sm text-zinc-400">
                       No company accounts match &ldquo;{searchQuery}&rdquo;.
                     </td>
                   </tr>

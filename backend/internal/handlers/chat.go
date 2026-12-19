@@ -29,6 +29,7 @@ type ChannelDTO struct {
 	Name              string                `json:"name"`
 	Topic             string                `json:"topic"`
 	CreatedAt         time.Time             `json:"created_at"`
+	AllowedRoleIDs    []string              `json:"allowed_role_ids,omitempty"`
 	VoiceParticipants []ws.VoiceParticipant `json:"voice_participants,omitempty"`
 	DMUserIDs         []string              `json:"dm_user_ids,omitempty"`
 	LastMessageBody   string                `json:"last_message_body,omitempty"`
@@ -103,9 +104,18 @@ func (e *Env) resolveChannelAccess(ctx context.Context, channelID, userID string
 	}
 
 	if info.Visibility == "private" && !isOrgOwner && !rbac.Has(access.Permissions, rbac.PermAdministrator, isOrgOwner) {
-		var isChanMem bool
-		_ = e.Pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM channel_members WHERE channel_id = $1 AND user_id = $2)`, channelID, userID).Scan(&isChanMem)
-		if !isChanMem {
+		var allowed bool
+		_ = e.Pool.QueryRow(ctx, `
+			SELECT (
+				EXISTS(SELECT 1 FROM channel_members WHERE channel_id = $1 AND user_id = $2)
+				OR EXISTS(
+					SELECT 1 FROM channel_roles cr
+					JOIN group_memberships gm ON gm.role_id = cr.role_id
+					WHERE cr.channel_id = $1 AND gm.work_group_id = $3 AND gm.user_id = $2
+				)
+			)
+		`, channelID, userID, *info.WorkGroupID).Scan(&allowed)
+		if !allowed {
 			return nil, rbac.ErrForbidden
 		}
 	}
@@ -132,7 +142,16 @@ func (e *Env) ListChannels(c *fiber.Ctx) error {
 		FROM channels c
 		LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $2
 		WHERE c.work_group_id = $1
-		  AND ($3 = TRUE OR c.visibility = 'open' OR cm.user_id IS NOT NULL)
+		  AND (
+		    $3 = TRUE
+		    OR c.visibility = 'open'
+		    OR cm.user_id IS NOT NULL
+		    OR EXISTS(
+		      SELECT 1 FROM channel_roles cr
+		      JOIN group_memberships gm ON gm.role_id = cr.role_id
+		      WHERE cr.channel_id = c.id AND gm.work_group_id = $1 AND gm.user_id = $2
+		    )
+		  )
 		ORDER BY CASE c.kind WHEN 'text' THEN 1 WHEN 'git_feed' THEN 2 ELSE 3 END, c.created_at ASC
 	`, groupID, uid, isGroupAdmin)
 	if err != nil {
@@ -140,11 +159,30 @@ func (e *Env) ListChannels(c *fiber.Ctx) error {
 	}
 	defer rows.Close()
 
+	roleMap := map[string][]string{}
+	if rRows, rErr := e.Pool.Query(c.Context(), `
+		SELECT cr.channel_id::text, cr.role_id::text
+		FROM channel_roles cr
+		JOIN channels c ON c.id = cr.channel_id
+		WHERE c.work_group_id = $1
+	`, groupID); rErr == nil {
+		for rRows.Next() {
+			var cid, rid string
+			if rRows.Scan(&cid, &rid) == nil {
+				roleMap[cid] = append(roleMap[cid], rid)
+			}
+		}
+		rRows.Close()
+	}
+
 	channels := []ChannelDTO{}
 	for rows.Next() {
 		var ch ChannelDTO
 		if err := rows.Scan(&ch.ID, &ch.WorkGroupID, &ch.Kind, &ch.Visibility, &ch.Name, &ch.Topic, &ch.CreatedAt); err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "scan error"})
+		}
+		if rids := roleMap[ch.ID]; len(rids) > 0 {
+			ch.AllowedRoleIDs = rids
 		}
 		if ch.Kind == "voice" && e.Hub != nil {
 			ch.VoiceParticipants = e.Hub.VoiceParticipants(ch.ID)
@@ -183,6 +221,21 @@ func (e *Env) broadcastGroupChannelEvent(
 			if mid != "" {
 				recipients[mid] = true
 			}
+		}
+		// Include members granted access via Discord Roles on this private channel.
+		if rmRows, rmErr := e.Pool.Query(ctx, `
+			SELECT DISTINCT gm.user_id::text
+			FROM channel_roles cr
+			JOIN group_memberships gm ON gm.role_id = cr.role_id AND gm.work_group_id = $2
+			WHERE cr.channel_id = $1
+		`, chID, groupID); rmErr == nil {
+			for rmRows.Next() {
+				var rmid string
+				if rmRows.Scan(&rmid) == nil && rmid != "" {
+					recipients[rmid] = true
+				}
+			}
+			rmRows.Close()
 		}
 		// Include group admins/org owners so admin UIs stay synchronized.
 		if aRows, aErr := e.Pool.Query(ctx, `
@@ -236,11 +289,12 @@ func (e *Env) CreateChannel(c *fiber.Ctx) error {
 	}
 
 	var body struct {
-		Name       string   `json:"name"`
-		Kind       string   `json:"kind"`
-		Visibility string   `json:"visibility"`
-		Topic      string   `json:"topic"`
-		MemberIDs  []string `json:"member_ids"`
+		Name           string   `json:"name"`
+		Kind           string   `json:"kind"`
+		Visibility     string   `json:"visibility"`
+		Topic          string   `json:"topic"`
+		MemberIDs      []string `json:"member_ids"`
+		AllowedRoleIDs []string `json:"allowed_role_ids"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid body"})
@@ -294,6 +348,18 @@ func (e *Env) CreateChannel(c *fiber.Ctx) error {
 				_, _ = tx.Exec(c.Context(), `INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, ch.ID, mid)
 			}
 		}
+		seenRoles := map[string]bool{}
+		for _, rid := range body.AllowedRoleIDs {
+			rid = strings.TrimSpace(rid)
+			if rid != "" && !seenRoles[rid] {
+				var validRole bool
+				if tx.QueryRow(c.Context(), `SELECT EXISTS(SELECT 1 FROM roles WHERE id = $1 AND work_group_id = $2)`, rid, groupID).Scan(&validRole) == nil && validRole {
+					seenRoles[rid] = true
+					_, _ = tx.Exec(c.Context(), `INSERT INTO channel_roles (channel_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, ch.ID, rid)
+					ch.AllowedRoleIDs = append(ch.AllowedRoleIDs, rid)
+				}
+			}
+		}
 	}
 
 	if err := tx.Commit(c.Context()); err != nil {
@@ -340,7 +406,17 @@ func (e *Env) ListChannelMembers(c *fiber.Ctx) error {
 			ids = append(ids, id)
 		}
 	}
-	return c.JSON(fiber.Map{"member_ids": ids})
+	roleIDs := []string{}
+	if rRows, rErr := e.Pool.Query(c.Context(), `SELECT role_id::text FROM channel_roles WHERE channel_id = $1`, channelID); rErr == nil {
+		for rRows.Next() {
+			var rid string
+			if rRows.Scan(&rid) == nil {
+				roleIDs = append(roleIDs, rid)
+			}
+		}
+		rRows.Close()
+	}
+	return c.JSON(fiber.Map{"member_ids": ids, "role_ids": roleIDs})
 }
 
 // UpdateChannel edits a channel or voice room's name, topic, visibility, or private membership.
@@ -366,10 +442,11 @@ func (e *Env) UpdateChannel(c *fiber.Ctx) error {
 	}
 
 	var body struct {
-		Name       *string   `json:"name"`
-		Topic      *string   `json:"topic"`
-		Visibility *string   `json:"visibility"`
-		MemberIDs  *[]string `json:"member_ids"`
+		Name           *string   `json:"name"`
+		Topic          *string   `json:"topic"`
+		Visibility     *string   `json:"visibility"`
+		MemberIDs      *[]string `json:"member_ids"`
+		AllowedRoleIDs *[]string `json:"allowed_role_ids"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid body"})
@@ -418,6 +495,7 @@ func (e *Env) UpdateChannel(c *fiber.Ctx) error {
 	}
 
 	memberList := []string{}
+	roleList := []string{}
 	if nextVis == "private" {
 		if body.MemberIDs != nil {
 			_, _ = tx.Exec(c.Context(), `DELETE FROM channel_members WHERE channel_id = $1`, channelID)
@@ -443,6 +521,30 @@ func (e *Env) UpdateChannel(c *fiber.Ctx) error {
 				rows.Close()
 			}
 		}
+		if body.AllowedRoleIDs != nil {
+			_, _ = tx.Exec(c.Context(), `DELETE FROM channel_roles WHERE channel_id = $1`, channelID)
+			seenRoles := map[string]bool{}
+			for _, rid := range *body.AllowedRoleIDs {
+				rid = strings.TrimSpace(rid)
+				if rid != "" && !seenRoles[rid] {
+					var validRole bool
+					if tx.QueryRow(c.Context(), `SELECT EXISTS(SELECT 1 FROM roles WHERE id = $1 AND work_group_id = $2)`, rid, groupID).Scan(&validRole) == nil && validRole {
+						seenRoles[rid] = true
+						roleList = append(roleList, rid)
+						_, _ = tx.Exec(c.Context(), `INSERT INTO channel_roles (channel_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, channelID, rid)
+					}
+				}
+			}
+		} else if rows, rErr := tx.Query(c.Context(), `SELECT role_id::text FROM channel_roles WHERE channel_id = $1`, channelID); rErr == nil {
+			for rows.Next() {
+				var rid string
+				if rows.Scan(&rid) == nil && rid != "" {
+					roleList = append(roleList, rid)
+				}
+			}
+			rows.Close()
+		}
+		updated.AllowedRoleIDs = roleList
 	}
 
 	if err := tx.Commit(c.Context()); err != nil {
@@ -471,7 +573,7 @@ func (e *Env) UpdateChannel(c *fiber.Ctx) error {
 		}, nil)
 	}
 	e.broadcastGroupChannelEvent(c.Context(), groupID, updated.Visibility, updated.ID, uid, "channel.updated", updated, memberList)
-	return c.JSON(fiber.Map{"channel": updated, "member_ids": memberList})
+	return c.JSON(fiber.Map{"channel": updated, "member_ids": memberList, "role_ids": roleList})
 }
 
 // DeleteChannel permanently deletes a channel or voice room inside a Work Group (guarding the last text channel).

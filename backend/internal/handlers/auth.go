@@ -3,6 +3,7 @@ package handlers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -10,18 +11,61 @@ import (
 	"github.com/gofiber/fiber/v2"
 	"github.com/jackc/pgx/v5"
 	"github.com/nexus-collab/backend/internal/audit"
+	"github.com/nexus-collab/backend/internal/rbac"
 	"github.com/nexus-collab/backend/internal/security"
 )
 
 var usernameRe = regexp.MustCompile(`^[a-zA-Z0-9_.-]{3,32}$`)
 
-// Register creates a new user account. The very first user automatically becomes Org Owner.
+// Register creates a new user account, optionally bootstrapping the Organization, roles, channels, and invites
+// for the first owner, or redeeming an invite code when joining an existing organization.
 func (e *Env) Register(c *fiber.Ctx) error {
 	var body struct {
 		Email       string `json:"email"`
 		Username    string `json:"username"`
 		DisplayName string `json:"display_name"`
 		Password    string `json:"password"`
+		InviteCode  string `json:"invite_code"`
+
+		Organization *struct {
+			Name             string `json:"name"`
+			Slug             string `json:"slug"`
+			Description      string `json:"description"`
+			Industry         string `json:"industry"`
+			TeamSize         string `json:"team_size"`
+			AccentColor      string `json:"accent_color"`
+			RegistrationMode string `json:"registration_mode"`
+		} `json:"organization"`
+
+		InitialGroup *struct {
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Visibility  string `json:"visibility"`
+			StarterPack string `json:"starter_pack"`
+		} `json:"initial_group"`
+
+		CustomRoles []struct {
+			Name        string `json:"name"`
+			Color       string `json:"color"`
+			Permissions int64  `json:"permissions"`
+			Position    int    `json:"position"`
+		} `json:"custom_roles"`
+
+		InitialChannels []struct {
+			Name             string   `json:"name"`
+			Kind             string   `json:"kind"`
+			Visibility       string   `json:"visibility"`
+			Topic            string   `json:"topic"`
+			AllowedRoleNames []string `json:"allowed_role_names"`
+		} `json:"initial_channels"`
+
+		Invites []struct {
+			Email        string `json:"email"`
+			RoleName     string `json:"role_name"`
+			Note         string `json:"note"`
+			SendEmail    bool   `json:"send_email"`
+			ExpiresHours int    `json:"expires_hours"`
+		} `json:"invites"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
@@ -56,6 +100,26 @@ func (e *Env) Register(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "database error"})
 	}
 	isFirstOwner := userCount == 0
+
+	var inviteRec *inviteRecord
+	var existingOrg *OrganizationDTO
+	if !isFirstOwner {
+		existingOrg, _ = e.fetchPrimaryOrganization(c.Context())
+		trimmedCode := strings.TrimSpace(body.InviteCode)
+		if trimmedCode != "" {
+			rec, ierr := validateAndLoadInviteTx(c.Context(), tx, trimmedCode)
+			if ierr != nil {
+				return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": ierr.Error()})
+			}
+			if rec.Email != "" && !strings.EqualFold(rec.Email, email) {
+				return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": fmt.Sprintf("this invite was issued specifically for %s", rec.Email)})
+			}
+			inviteRec = rec
+		} else if existingOrg != nil && existingOrg.RegistrationMode == "invite_only" {
+			return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "an invite link or code is required to join " + existingOrg.Name})
+		}
+	}
+
 	userTag, err := generateUniqueUserTag(c.Context(), tx)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not assign special user ID"})
@@ -73,8 +137,326 @@ func (e *Env) Register(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not create user"})
 	}
 
+	var createdOrg *OrganizationDTO
+	var initialGroupID string
+	type pendingEmailSend struct {
+		InviteID  string
+		Code      string
+		Email     string
+		Note      string
+		GroupName string
+		RoleName  string
+		InviteURL string
+	}
+	var createdInvites []OrgInviteDTO
+	var pendingEmails []pendingEmailSend
+
+	if isFirstOwner && (body.Organization != nil || body.InitialGroup != nil) {
+		orgName := "OpenWork"
+		orgSlug := "openwork"
+		orgDesc := ""
+		orgIndustry := "Engineering & Product"
+		orgSize := "1-10"
+		orgColor := "#6366f1"
+		regMode := "invite_only"
+		if body.Organization != nil {
+			if strings.TrimSpace(body.Organization.Name) != "" {
+				orgName = strings.TrimSpace(body.Organization.Name)
+			}
+			orgSlug = normalizeOrgSlug(body.Organization.Slug, orgName)
+			orgDesc = strings.TrimSpace(body.Organization.Description)
+			if strings.TrimSpace(body.Organization.Industry) != "" {
+				orgIndustry = strings.TrimSpace(body.Organization.Industry)
+			}
+			if strings.TrimSpace(body.Organization.TeamSize) != "" {
+				orgSize = strings.TrimSpace(body.Organization.TeamSize)
+			}
+			if cVal, ok := validateHexColor(body.Organization.AccentColor, "#6366f1"); ok {
+				orgColor = cVal
+			}
+			if strings.ToLower(strings.TrimSpace(body.Organization.RegistrationMode)) == "open" {
+				regMode = "open"
+			}
+		}
+
+		grpName := "HQ"
+		grpDesc := "Primary workspace server for docs, tasks, channels, voice, and Git."
+		grpVis := "open"
+		grpPack := "engineering"
+		if body.InitialGroup != nil {
+			if strings.TrimSpace(body.InitialGroup.Name) != "" {
+				grpName = strings.TrimSpace(body.InitialGroup.Name)
+			}
+			if strings.TrimSpace(body.InitialGroup.Description) != "" {
+				grpDesc = strings.TrimSpace(body.InitialGroup.Description)
+			}
+			if body.InitialGroup.Visibility == "private" {
+				grpVis = "private"
+			}
+			switch strings.ToLower(strings.TrimSpace(body.InitialGroup.StarterPack)) {
+			case "", "engineering", "creative":
+				grpPack = strings.ToLower(strings.TrimSpace(body.InitialGroup.StarterPack))
+			}
+		}
+		grpSlug := normalizeOrgSlug(grpName, "hq")
+
+		if err := tx.QueryRow(c.Context(), `
+			INSERT INTO work_groups (name, slug, description, visibility, created_by)
+			VALUES ($1, $2, $3, $4, $5)
+			RETURNING id
+		`, grpName, grpSlug, grpDesc, grpVis, u.ID).Scan(&initialGroupID); err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to create initial workspace group"})
+		}
+
+		roleIDByName := map[string]string{}
+		roleColorByName := map[string]string{}
+		var adminRoleID string
+		for _, preset := range rbac.DefaultWorkGroupRoles() {
+			var rid string
+			if err := tx.QueryRow(c.Context(), `
+				INSERT INTO roles (work_group_id, name, color, permissions, position, is_default)
+				VALUES ($1, $2, $3, $4, $5, $6)
+				RETURNING id
+			`, initialGroupID, preset.Name, preset.Color, preset.Permissions, preset.Position, preset.IsDefault).Scan(&rid); err != nil {
+				return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to seed workspace roles"})
+			}
+			roleIDByName[strings.ToLower(preset.Name)] = rid
+			roleColorByName[strings.ToLower(preset.Name)] = preset.Color
+			if preset.Name == "Group Admin" {
+				adminRoleID = rid
+			}
+		}
+
+		for idx, cr := range body.CustomRoles {
+			rName := strings.TrimSpace(cr.Name)
+			if rName == "" || roleIDByName[strings.ToLower(rName)] != "" {
+				continue
+			}
+			rColor, ok := validateHexColor(cr.Color, "#6366f1")
+			if !ok {
+				rColor = "#6366f1"
+			}
+			perms := cr.Permissions
+			if perms == 0 {
+				perms = rbac.OpenGroupBaseline | rbac.PermEditDocs | rbac.PermManageTasks | rbac.PermAttachFiles | rbac.PermVideoStream
+			}
+			pos := cr.Position
+			if pos == 0 {
+				pos = 50 + idx
+			}
+			var rid string
+			if err := tx.QueryRow(c.Context(), `
+				INSERT INTO roles (work_group_id, name, color, permissions, position, is_default)
+				VALUES ($1, $2, $3, $4, $5, FALSE)
+				RETURNING id
+			`, initialGroupID, rName, rColor, perms, pos).Scan(&rid); err == nil {
+				roleIDByName[strings.ToLower(rName)] = rid
+				roleColorByName[strings.ToLower(rName)] = rColor
+			}
+		}
+
+		if adminRoleID != "" {
+			_, _ = tx.Exec(c.Context(), `INSERT INTO group_memberships (work_group_id, user_id, role_id) VALUES ($1, $2, $3)`, initialGroupID, u.ID, adminRoleID)
+		}
+
+		// Welcome doc + default #general & General Voice
+		welcomeBytes, _ := json.Marshal(map[string]any{
+			"type": "doc",
+			"content": []map[string]any{
+				{"type": "heading", "attrs": map[string]any{"level": 1}, "content": []map[string]any{{"type": "text", "text": "Welcome to " + orgName}}},
+				{"type": "paragraph", "content": []map[string]any{{"type": "text", "text": "Your organization workspace is ready. Use Channels & Voice, Docs, Jira Issues, Media Hub, and Active Git together."}}},
+			},
+		})
+		_, _ = tx.Exec(c.Context(), `
+			INSERT INTO pages (work_group_id, title, icon, content_json, created_by, updated_by)
+			VALUES ($1, $2, 'overview', $3::jsonb, $4, $4)
+		`, initialGroupID, "Organization Handbook", welcomeBytes, u.ID)
+
+		_, _ = tx.Exec(c.Context(), `
+			INSERT INTO channels (work_group_id, kind, visibility, name, topic, created_by)
+			VALUES ($1, 'text', 'open', 'general', 'Company-wide announcements & daily chat', $2),
+			       ($1, 'voice', 'open', 'General Voice', 'Drop-in audio, video & screen sharing', $2)
+		`, initialGroupID, u.ID)
+
+		seenCh := map[string]bool{"text:general": true, "voice:general voice": true}
+		for _, chSpec := range body.InitialChannels {
+			chName := strings.TrimSpace(chSpec.Name)
+			if chName == "" {
+				continue
+			}
+			chKind := strings.TrimSpace(strings.ToLower(chSpec.Kind))
+			if chKind != "voice" && chKind != "git_feed" {
+				chKind = "text"
+			}
+			if chKind == "text" {
+				chName = strings.ToLower(strings.ReplaceAll(chName, " ", "-"))
+			}
+			key := chKind + ":" + strings.ToLower(chName)
+			if seenCh[key] {
+				continue
+			}
+			seenCh[key] = true
+			chVis := "open"
+			if chSpec.Visibility == "private" {
+				chVis = "private"
+			}
+			var chID string
+			if err := tx.QueryRow(c.Context(), `
+				INSERT INTO channels (work_group_id, kind, visibility, name, topic, created_by)
+				VALUES ($1, $2, $3, $4, $5, $6)
+				RETURNING id
+			`, initialGroupID, chKind, chVis, chName, strings.TrimSpace(chSpec.Topic), u.ID).Scan(&chID); err == nil && chVis == "private" {
+				_, _ = tx.Exec(c.Context(), `INSERT INTO channel_members (channel_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, chID, u.ID)
+				for _, rn := range chSpec.AllowedRoleNames {
+					if rid := roleIDByName[strings.ToLower(strings.TrimSpace(rn))]; rid != "" {
+						_, _ = tx.Exec(c.Context(), `INSERT INTO channel_roles (channel_id, role_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, chID, rid)
+					}
+				}
+			}
+		}
+
+		seedWorkGroupStarterPack(c.Context(), tx, initialGroupID, u.ID, grpPack)
+
+		var orgRow OrganizationDTO
+		if err := tx.QueryRow(c.Context(), `
+			INSERT INTO organizations (name, slug, description, industry, team_size, accent_color, registration_mode, default_group_id, owner_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			RETURNING id, name, slug, description, industry, team_size, accent_color, registration_mode, default_group_id, owner_id, created_at
+		`, orgName, orgSlug, orgDesc, orgIndustry, orgSize, orgColor, regMode, initialGroupID, u.ID).Scan(
+			&orgRow.ID, &orgRow.Name, &orgRow.Slug, &orgRow.Description, &orgRow.Industry, &orgRow.TeamSize, &orgRow.AccentColor, &orgRow.RegistrationMode, &orgRow.DefaultGroupID, &orgRow.OwnerID, &orgRow.CreatedAt,
+		); err != nil {
+			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to create organization"})
+		}
+		createdOrg = &orgRow
+
+		// Optional initial team invites created during onboarding wizard.
+		for _, inv := range body.Invites {
+			em := strings.ToLower(strings.TrimSpace(inv.Email))
+			code, cerr := generateInviteCode(c.Context(), tx)
+			if cerr != nil {
+				continue
+			}
+			roleKey := strings.ToLower(strings.TrimSpace(inv.RoleName))
+			if roleKey == "" {
+				roleKey = "member"
+			}
+			rid := roleIDByName[roleKey]
+			if rid == "" {
+				rid = roleIDByName["member"]
+			}
+			rColor := roleColorByName[roleKey]
+			if rColor == "" {
+				rColor = "#10b981"
+			}
+			var rolePtr *string
+			if rid != "" {
+				rCopy := rid
+				rolePtr = &rCopy
+			}
+			maxUses := 0
+			if em != "" {
+				maxUses = 1
+			}
+			var expAt *time.Time
+			if inv.ExpiresHours > 0 {
+				t := time.Now().UTC().Add(time.Duration(inv.ExpiresHours) * time.Hour)
+				expAt = &t
+			}
+			emailStatus := "link_only"
+			if em != "" {
+				emailStatus = "manual"
+			}
+			var invID string
+			var invCreated time.Time
+			if err := tx.QueryRow(c.Context(), `
+				INSERT INTO org_invites (code, organization_id, work_group_id, role_id, email, note, channel_ids, max_uses, expires_at, email_status, created_by)
+				VALUES ($1, $2, $3, $4, $5, $6, '[]'::jsonb, $7, $8, $9, $10)
+				RETURNING id, created_at
+			`, code, orgRow.ID, initialGroupID, rolePtr, em, strings.TrimSpace(inv.Note), maxUses, expAt, emailStatus, u.ID).Scan(&invID, &invCreated); err == nil {
+				invURL := e.buildInviteURL(code)
+				wgCopy := initialGroupID
+				rLabel := strings.TrimSpace(inv.RoleName)
+				if rLabel == "" {
+					rLabel = "Member"
+				}
+				dto := OrgInviteDTO{
+					ID:            invID,
+					Code:          code,
+					InviteURL:     invURL,
+					WorkGroupID:   &wgCopy,
+					WorkGroupName: grpName,
+					RoleID:        rolePtr,
+					RoleName:      rLabel,
+					RoleColor:     rColor,
+					Email:         em,
+					Note:          strings.TrimSpace(inv.Note),
+					ChannelIDs:    []string{},
+					MaxUses:       maxUses,
+					ExpiresAt:     expAt,
+					EmailStatus:   emailStatus,
+					CreatedBy:     &u.ID,
+					CreatedByName: u.DisplayName,
+					CreatedAt:     invCreated,
+				}
+				createdInvites = append(createdInvites, dto)
+				if em != "" && inv.SendEmail && e.Config.SMTPConfigured() {
+					pendingEmails = append(pendingEmails, pendingEmailSend{
+						InviteID:  invID,
+						Code:      code,
+						Email:     em,
+						Note:      strings.TrimSpace(inv.Note),
+						GroupName: grpName,
+						RoleName:  rLabel,
+						InviteURL: invURL,
+					})
+				}
+			}
+		}
+	} else if !isFirstOwner {
+		if inviteRec != nil {
+			if err := applyInviteToUserTx(c.Context(), tx, inviteRec, u.ID, u.Email); err != nil {
+				return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": err.Error()})
+			}
+		} else if existingOrg != nil && existingOrg.DefaultGroupID != nil {
+			var defRoleID string
+			_ = tx.QueryRow(c.Context(), `
+				SELECT id FROM roles WHERE work_group_id = $1 ORDER BY is_default DESC, position ASC LIMIT 1
+			`, *existingOrg.DefaultGroupID).Scan(&defRoleID)
+			if defRoleID != "" {
+				_, _ = tx.Exec(c.Context(), `
+					INSERT INTO group_memberships (work_group_id, user_id, role_id)
+					VALUES ($1, $2, $3) ON CONFLICT DO NOTHING
+				`, *existingOrg.DefaultGroupID, u.ID, defRoleID)
+			}
+		}
+	}
+
 	if err := tx.Commit(c.Context()); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "commit failed"})
+	}
+
+	// Deliver queued onboarding invite emails after commit if SMTP is configured.
+	for _, pe := range pendingEmails {
+		orgTitle := "OpenWork"
+		if createdOrg != nil {
+			orgTitle = createdOrg.Name
+		}
+		if serr := sendInviteEmail(e.Config, pe.Email, orgTitle, pe.GroupName, pe.RoleName, u.DisplayName, pe.InviteURL, pe.Note); serr != nil {
+			_, _ = e.Pool.Exec(c.Context(), `UPDATE org_invites SET email_status = 'failed', email_error = $2 WHERE id = $1`, pe.InviteID, serr.Error())
+			for idx := range createdInvites {
+				if createdInvites[idx].ID == pe.InviteID {
+					createdInvites[idx].EmailStatus = "failed"
+					createdInvites[idx].EmailError = serr.Error()
+				}
+			}
+		} else {
+			_, _ = e.Pool.Exec(c.Context(), `UPDATE org_invites SET email_status = 'sent' WHERE id = $1`, pe.InviteID)
+			for idx := range createdInvites {
+				if createdInvites[idx].ID == pe.InviteID {
+					createdInvites[idx].EmailStatus = "sent"
+				}
+			}
+		}
 	}
 
 	accessToken, err := e.issueSessionPair(c.Context(), c, u.ID, u.IsOrgOwner)
@@ -87,13 +469,16 @@ func (e *Env) Register(c *fiber.Ctx) error {
 		Action:     "auth.register",
 		TargetType: "user",
 		TargetID:   u.ID,
-		Metadata:   map[string]any{"is_org_owner": u.IsOrgOwner},
+		Metadata:   map[string]any{"is_org_owner": u.IsOrgOwner, "via_invite": inviteRec != nil, "org_bootstrapped": createdOrg != nil},
 		IPAddress:  c.IP(),
 	})
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
-		"access_token": accessToken,
-		"user":         u,
+		"access_token":     accessToken,
+		"user":             u,
+		"organization":     createdOrg,
+		"initial_group_id": initialGroupID,
+		"created_invites":  createdInvites,
 	})
 }
 

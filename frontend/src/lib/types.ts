@@ -278,6 +278,7 @@ export interface ChannelDTO {
   name: string;
   topic: string;
   created_at: string;
+  allowed_role_ids?: string[];
   voice_participants?: VoiceParticipantDTO[];
   dm_user_ids?: string[];
   last_message_body?: string;
@@ -537,6 +538,70 @@ export interface AutomationRunDTO {
   status: "ok" | "error";
   summary: string;
   created_at: string;
+}
+
+export interface OrganizationDTO {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  industry: string;
+  team_size: string;
+  accent_color: string;
+  registration_mode: "invite_only" | "open";
+  default_group_id?: string | null;
+  owner_id?: string | null;
+  created_at?: string;
+}
+
+export interface AuthBootstrapResponse {
+  initialized: boolean;
+  has_organization: boolean;
+  registration_mode: "setup" | "invite_only" | "open";
+  smtp_configured: boolean;
+  organization: OrganizationDTO | null;
+}
+
+export interface OrgInviteDTO {
+  id: string;
+  code: string;
+  invite_url: string;
+  work_group_id: string | null;
+  work_group_name: string;
+  role_id: string | null;
+  role_name: string;
+  role_color: string;
+  email: string;
+  note: string;
+  channel_ids: string[];
+  max_uses: number;
+  use_count: number;
+  expires_at: string | null;
+  email_status: "link_only" | "sent" | "manual" | "failed";
+  email_error?: string;
+  created_by?: string | null;
+  created_by_name: string;
+  revoked_at?: string | null;
+  created_at: string;
+}
+
+export interface InvitePreviewResponse {
+  valid: boolean;
+  reason?: string;
+  code: string;
+  organization_name: string;
+  organization_slug: string;
+  accent_color: string;
+  work_group_id: string | null;
+  work_group_name: string;
+  role_id: string | null;
+  role_name: string;
+  role_color: string;
+  invited_by: string;
+  locked_email: string;
+  expires_at: string | null;
+  max_uses: number;
+  use_count: number;
 }
 
 export interface SystemStatusResponse {

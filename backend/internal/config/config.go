@@ -39,6 +39,16 @@ type Config struct {
 	BackendPublicURL   string
 	ResticRepository   string
 	ResticPassword     string
+	SMTPHost           string
+	SMTPPort           string
+	SMTPUser           string
+	SMTPPass           string
+	SMTPFrom           string
+}
+
+// SMTPConfigured reports whether transactional SMTP email sending is configured.
+func (c *Config) SMTPConfigured() bool {
+	return strings.TrimSpace(c.SMTPHost) != "" && strings.TrimSpace(c.SMTPFrom) != ""
 }
 
 // Load reads optional local .env files then reads environment variables with safe dev defaults.
@@ -116,6 +126,11 @@ func Load() *Config {
 		BackendPublicURL:   strings.TrimRight(getEnv("BACKEND_PUBLIC_URL", "http://host.docker.internal:8080"), "/"),
 		ResticRepository:   getEnv("RESTIC_REPOSITORY", ""),
 		ResticPassword:     getEnv("RESTIC_PASSWORD", ""),
+		SMTPHost:           getEnv("SMTP_HOST", ""),
+		SMTPPort:           getEnv("SMTP_PORT", "587"),
+		SMTPUser:           getEnv("SMTP_USERNAME", ""),
+		SMTPPass:           getEnv("SMTP_PASSWORD", ""),
+		SMTPFrom:           getEnv("SMTP_FROM", ""),
 	}
 }
 

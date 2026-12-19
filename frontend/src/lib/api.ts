@@ -5,6 +5,7 @@ import type {
   AssetAccessScope,
   AssetDTO,
   AuditLogDTO,
+  AuthBootstrapResponse,
   AutomationRuleDTO,
   AutomationRunDTO,
   ChannelDTO,
@@ -16,11 +17,14 @@ import type {
   GitTreeEntryDTO,
   GuestPortalResponse,
   GuestShareDTO,
+  InvitePreviewResponse,
   IssueType,
   JiraConnectionDTO,
   MemberDTO,
   MessageDTO,
   NotificationDTO,
+  OrgInviteDTO,
+  OrganizationDTO,
   PageDTO,
   PermissionDef,
   PushEventDTO,
@@ -173,12 +177,119 @@ export async function tryRefreshSession(): Promise<boolean> {
 }
 
 export const api = {
-  // Auth & Security
-  register: (payload: { email: string; username: string; display_name: string; password: string }) =>
-    rawFetch<{ access_token: string; user: UserSummary }>("/auth/register", {
+  // Auth, Bootstrap & Security
+  bootstrapAuth: () => rawFetch<AuthBootstrapResponse>("/auth/bootstrap", {}, false),
+
+  previewInvite: (code: string) =>
+    rawFetch<InvitePreviewResponse>(`/invites/preview/${encodeURIComponent(code)}`, {}, false),
+
+  register: (payload: {
+    email: string;
+    username: string;
+    display_name: string;
+    password: string;
+    invite_code?: string;
+    organization?: {
+      name: string;
+      slug?: string;
+      description?: string;
+      industry?: string;
+      team_size?: string;
+      accent_color?: string;
+      registration_mode?: "invite_only" | "open";
+    };
+    initial_group?: {
+      name: string;
+      description?: string;
+      visibility?: "open" | "private";
+      starter_pack?: "" | "engineering" | "creative";
+    };
+    custom_roles?: {
+      name: string;
+      color: string;
+      permissions: number;
+      position: number;
+    }[];
+    initial_channels?: {
+      name: string;
+      kind: "text" | "voice" | "git_feed";
+      visibility?: "open" | "private";
+      topic?: string;
+      allowed_role_names?: string[];
+    }[];
+    invites?: {
+      email?: string;
+      role_name?: string;
+      note?: string;
+      send_email?: boolean;
+      expires_hours?: number;
+    }[];
+  }) =>
+    rawFetch<{
+      access_token: string;
+      user: UserSummary;
+      organization?: OrganizationDTO | null;
+      initial_group_id?: string;
+      created_invites?: OrgInviteDTO[];
+    }>("/auth/register", {
       method: "POST",
       body: JSON.stringify(payload),
     }, false),
+
+  // Organization & Team Invites
+  getOrganization: () =>
+    rawFetch<{
+      has_organization: boolean;
+      organization: OrganizationDTO | null;
+      smtp_configured: boolean;
+    }>("/organization"),
+
+  upsertOrganization: (payload: {
+    name: string;
+    slug?: string;
+    description?: string;
+    industry?: string;
+    team_size?: string;
+    accent_color?: string;
+    registration_mode?: "invite_only" | "open";
+    default_group_id?: string | null;
+  }) => rawFetch<{ organization: OrganizationDTO }>("/organization", { method: "PUT", body: JSON.stringify(payload) }),
+
+  listInvites: (workGroupId?: string) =>
+    rawFetch<{ invites: OrgInviteDTO[]; smtp_configured: boolean }>(
+      workGroupId ? `/invites?work_group_id=${encodeURIComponent(workGroupId)}` : "/invites"
+    ),
+
+  createInvites: (payload: {
+    work_group_id?: string;
+    role_id?: string;
+    channel_ids?: string[];
+    email?: string;
+    emails?: string[];
+    note?: string;
+    max_uses?: number;
+    expires_hours?: number;
+    send_email?: boolean;
+  }) =>
+    rawFetch<{ invites: OrgInviteDTO[]; smtp_configured: boolean }>("/invites", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  resendInvite: (inviteId: string) =>
+    rawFetch<{ email_status: string; invite_url: string; smtp_configured?: boolean }>(
+      `/invites/${inviteId}/resend`,
+      { method: "POST" }
+    ),
+
+  revokeInvite: (inviteId: string) =>
+    rawFetch<{ revoked: boolean }>(`/invites/${inviteId}`, { method: "DELETE" }),
+
+  acceptInvite: (code: string) =>
+    rawFetch<{ joined: boolean; work_group_id: string | null }>("/invites/accept", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
 
   login: (payload: { identifier: string; password: string }) =>
     rawFetch<{
@@ -683,7 +794,14 @@ export const api = {
     rawFetch<{ channels: ChannelDTO[]; online_user_ids: string[] }>(`/work-groups/${groupId}/channels`),
   createChannel: (
     groupId: string,
-    payload: { name: string; kind: "text" | "voice" | "git_feed"; visibility: "open" | "private"; topic?: string; member_ids?: string[] }
+    payload: {
+      name: string;
+      kind: "text" | "voice" | "git_feed";
+      visibility: "open" | "private";
+      topic?: string;
+      member_ids?: string[];
+      allowed_role_ids?: string[];
+    }
   ) =>
     rawFetch<{ channel: ChannelDTO }>(`/work-groups/${groupId}/channels`, {
       method: "POST",
@@ -692,9 +810,15 @@ export const api = {
   updateChannel: (
     groupId: string,
     channelId: string,
-    payload: { name?: string; topic?: string; visibility?: "open" | "private"; member_ids?: string[] }
+    payload: {
+      name?: string;
+      topic?: string;
+      visibility?: "open" | "private";
+      member_ids?: string[];
+      allowed_role_ids?: string[];
+    }
   ) =>
-    rawFetch<{ channel: ChannelDTO; member_ids: string[] }>(`/work-groups/${groupId}/channels/${channelId}`, {
+    rawFetch<{ channel: ChannelDTO; member_ids: string[]; role_ids?: string[] }>(`/work-groups/${groupId}/channels/${channelId}`, {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
@@ -703,7 +827,7 @@ export const api = {
       method: "DELETE",
     }),
   listChannelMembers: (groupId: string, channelId: string) =>
-    rawFetch<{ member_ids: string[] }>(`/work-groups/${groupId}/channels/${channelId}/members`),
+    rawFetch<{ member_ids: string[]; role_ids?: string[] }>(`/work-groups/${groupId}/channels/${channelId}/members`),
   manageChannelMember: (groupId: string, channelId: string, userId: string, remove = false) =>
     rawFetch<{ ok: boolean }>(`/work-groups/${groupId}/channels/${channelId}/members`, {
       method: "POST",
