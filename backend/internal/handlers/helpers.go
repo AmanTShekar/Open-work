@@ -73,6 +73,7 @@ type UserSummary struct {
 	PresenceSettings      PresenceSettings `json:"presence_settings"`
 	IsOrgOwner            bool             `json:"is_org_owner"`
 	IsActive              bool             `json:"is_active"`
+	EmailVerified         bool             `json:"email_verified"`
 }
 
 func handleRBACErr(c *fiber.Ctx, err error) error {

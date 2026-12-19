@@ -71,12 +71,12 @@ func (e *Env) Register(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	email := strings.ToLower(strings.TrimSpace(body.Email))
+	email, err := validateEmailSyntax(body.Email)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": err.Error()})
+	}
 	username := strings.ToLower(strings.TrimSpace(body.Username))
 	displayName := strings.TrimSpace(body.DisplayName)
-	if email == "" || !strings.Contains(email, "@") {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "valid email is required"})
-	}
 	if !usernameRe.MatchString(username) {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "username must be 3-32 chars (letters, numbers, _ . -)"})
 	}
@@ -125,11 +125,12 @@ func (e *Env) Register(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "could not assign special user ID"})
 	}
 
+	emailVerifiedAtStart := isFirstOwner || (inviteRec != nil && inviteRec.Email != "")
 	u, err := scanUserSummary(tx.QueryRow(c.Context(), `
-		INSERT INTO users (email, username, display_name, user_tag, password_hash, is_org_owner)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO users (email, username, display_name, user_tag, password_hash, is_org_owner, email_verified, email_verified_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $7 THEN NOW() ELSE NULL END)
 		RETURNING `+userSummarySelectCols,
-		email, username, displayName, userTag, pwHash, isFirstOwner))
+		email, username, displayName, userTag, pwHash, isFirstOwner, emailVerifiedAtStart))
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "email or username already registered"})
@@ -399,7 +400,7 @@ func (e *Env) Register(c *fiber.Ctx) error {
 					CreatedAt:     invCreated,
 				}
 				createdInvites = append(createdInvites, dto)
-				if em != "" && inv.SendEmail && e.Config.SMTPConfigured() {
+				if em != "" && inv.SendEmail {
 					pendingEmails = append(pendingEmails, pendingEmailSend{
 						InviteID:  invID,
 						Code:      code,
@@ -436,24 +437,29 @@ func (e *Env) Register(c *fiber.Ctx) error {
 	}
 
 	// Deliver queued onboarding invite emails after commit if SMTP is configured.
-	for _, pe := range pendingEmails {
-		orgTitle := "OpenWork"
-		if createdOrg != nil {
-			orgTitle = createdOrg.Name
-		}
-		if serr := sendInviteEmail(e.Config, pe.Email, orgTitle, pe.GroupName, pe.RoleName, u.DisplayName, pe.InviteURL, pe.Note); serr != nil {
-			_, _ = e.Pool.Exec(c.Context(), `UPDATE org_invites SET email_status = 'failed', email_error = $2 WHERE id = $1`, pe.InviteID, serr.Error())
-			for idx := range createdInvites {
-				if createdInvites[idx].ID == pe.InviteID {
-					createdInvites[idx].EmailStatus = "failed"
-					createdInvites[idx].EmailError = serr.Error()
+	if len(pendingEmails) > 0 {
+		smtpCfg, _, _ := e.resolveRuntimeSMTP(c.Context())
+		if smtpCfg.Configured() {
+			for _, pe := range pendingEmails {
+				orgTitle := "OpenWork"
+				if createdOrg != nil {
+					orgTitle = createdOrg.Name
 				}
-			}
-		} else {
-			_, _ = e.Pool.Exec(c.Context(), `UPDATE org_invites SET email_status = 'sent' WHERE id = $1`, pe.InviteID)
-			for idx := range createdInvites {
-				if createdInvites[idx].ID == pe.InviteID {
-					createdInvites[idx].EmailStatus = "sent"
+				if serr := sendInviteEmailWithSMTP(smtpCfg, pe.Email, orgTitle, pe.GroupName, pe.RoleName, u.DisplayName, pe.InviteURL, pe.Note); serr != nil {
+					_, _ = e.Pool.Exec(c.Context(), `UPDATE org_invites SET email_status = 'failed', email_error = $2 WHERE id = $1`, pe.InviteID, serr.Error())
+					for idx := range createdInvites {
+						if createdInvites[idx].ID == pe.InviteID {
+							createdInvites[idx].EmailStatus = "failed"
+							createdInvites[idx].EmailError = serr.Error()
+						}
+					}
+				} else {
+					_, _ = e.Pool.Exec(c.Context(), `UPDATE org_invites SET email_status = 'sent' WHERE id = $1`, pe.InviteID)
+					for idx := range createdInvites {
+						if createdInvites[idx].ID == pe.InviteID {
+							createdInvites[idx].EmailStatus = "sent"
+						}
+					}
 				}
 			}
 		}

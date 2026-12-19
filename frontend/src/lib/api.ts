@@ -20,6 +20,7 @@ import type {
   InvitePreviewResponse,
   IssueType,
   JiraConnectionDTO,
+  MailSettingsResponse,
   MemberDTO,
   MessageDTO,
   NotificationDTO,
@@ -177,8 +178,40 @@ export async function tryRefreshSession(): Promise<boolean> {
 }
 
 export const api = {
-  // Auth, Bootstrap & Security
+  // Auth, Bootstrap, Mail Verification & Security
   bootstrapAuth: () => rawFetch<AuthBootstrapResponse>("/auth/bootstrap", {}, false),
+
+  checkEmail: (email: string) =>
+    rawFetch<{ email: string; valid_syntax: boolean; mx_valid: boolean; reason: string }>(
+      "/auth/check-email",
+      { method: "POST", body: JSON.stringify({ email }) },
+      false
+    ),
+
+  forgotPassword: (identifier: string) =>
+    rawFetch<{ ok: boolean; mail_configured: boolean; message: string }>(
+      "/auth/forgot-password",
+      { method: "POST", body: JSON.stringify({ identifier }) },
+      false
+    ),
+
+  resetPassword: (payload: { email?: string; code?: string; token?: string; new_password: string }) =>
+    rawFetch<{ reset: boolean }>(
+      "/auth/reset-password",
+      { method: "POST", body: JSON.stringify(payload) },
+      false
+    ),
+
+  sendVerificationEmail: () =>
+    rawFetch<{ sent?: boolean; already_verified?: boolean; email?: string }>("/auth/verify-email/send", {
+      method: "POST",
+    }),
+
+  confirmVerificationEmail: (code: string) =>
+    rawFetch<{ email_verified: boolean }>("/auth/verify-email/confirm", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
 
   previewInvite: (code: string) =>
     rawFetch<InvitePreviewResponse>(`/invites/preview/${encodeURIComponent(code)}`, {}, false),
@@ -242,7 +275,32 @@ export const api = {
       has_organization: boolean;
       organization: OrganizationDTO | null;
       smtp_configured: boolean;
+      require_email_verification?: boolean;
     }>("/organization"),
+
+  getMailSettings: () => rawFetch<MailSettingsResponse>("/organization/mail"),
+
+  upsertMailSettings: (payload: {
+    host?: string;
+    port?: string;
+    username?: string;
+    password?: string;
+    from?: string;
+    clear?: boolean;
+    require_email_verification?: boolean;
+  }) => rawFetch<{ ok: boolean; configured: boolean }>("/organization/mail", { method: "PUT", body: JSON.stringify(payload) }),
+
+  testMailSettings: (to?: string) =>
+    rawFetch<{ sent: boolean; to: string; mx_valid: boolean }>("/organization/mail/test", {
+      method: "POST",
+      body: JSON.stringify({ to: to || "" }),
+    }),
+
+  adminIssuePasswordReset: (userId: string) =>
+    rawFetch<{ email: string; code: string; reset_url: string; email_sent: boolean }>(
+      `/users/${userId}/password-reset-link`,
+      { method: "POST" }
+    ),
 
   upsertOrganization: (payload: {
     name: string;

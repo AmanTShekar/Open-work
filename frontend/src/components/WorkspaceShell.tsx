@@ -124,6 +124,10 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const [hasOrganization, setHasOrganization] = useState<boolean>(true);
   const [smtpConfigured, setSmtpConfigured] = useState<boolean>(false);
   const [showInviteModal, setShowInviteModal] = useState<boolean>(false);
+  const [verifyOtpInput, setVerifyOtpInput] = useState<string>("");
+  const [verifyOtpSent, setVerifyOtpSent] = useState<boolean>(false);
+  const [verifyOtpBusy, setVerifyOtpBusy] = useState<boolean>(false);
+  const [verifyOtpMsg, setVerifyOtpMsg] = useState<string>("");
   const [dms, setDms] = useState<ChannelDTO[]>([]);
   const [activeGroupId, setActiveGroupId] = useState<string>(() => {
     const cached = readCachedLocalState(initialUser.id);
@@ -2065,6 +2069,68 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 className="rounded-lg bg-white hover:bg-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 transition"
               >
                 Setup Org
+              </button>
+            </div>
+          </div>
+        )}
+        {smtpConfigured && user.email_verified === false && (
+          <div
+            role="status"
+            className="px-4 py-2 border-b border-amber-500/35 bg-amber-500/12 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-100 shrink-0"
+          >
+            <span>
+              <strong>Verify your email ({user.email})</strong>
+              {verifyOtpMsg ? ` — ${verifyOtpMsg}` : " to enable self-service password recovery."}
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              {verifyOtpSent && (
+                <>
+                  <input
+                    type="text"
+                    value={verifyOtpInput}
+                    onChange={(e) => setVerifyOtpInput(e.target.value)}
+                    placeholder="6-digit code"
+                    className="w-28 rounded-lg border border-amber-400/40 bg-zinc-950 px-2.5 py-1 font-mono text-xs text-white"
+                  />
+                  <button
+                    type="button"
+                    disabled={verifyOtpBusy || verifyOtpInput.trim().length < 6}
+                    onClick={async () => {
+                      setVerifyOtpBusy(true);
+                      try {
+                        await api.confirmVerificationEmail(verifyOtpInput.trim());
+                        handleSelfUserUpdated({ ...user, email_verified: true });
+                        setVerifyOtpMsg("");
+                      } catch (err) {
+                        setVerifyOtpMsg(err instanceof Error ? err.message : "Invalid code");
+                      } finally {
+                        setVerifyOtpBusy(false);
+                      }
+                    }}
+                    className="rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-45 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 transition"
+                  >
+                    Confirm
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                disabled={verifyOtpBusy}
+                onClick={async () => {
+                  setVerifyOtpBusy(true);
+                  try {
+                    await api.sendVerificationEmail();
+                    setVerifyOtpSent(true);
+                    setVerifyOtpMsg("6-digit OTP sent to your inbox.");
+                  } catch (err) {
+                    setVerifyOtpMsg(err instanceof Error ? err.message : "Failed to send email");
+                  } finally {
+                    setVerifyOtpBusy(false);
+                  }
+                }}
+                className="rounded-lg border border-amber-400/40 bg-amber-500/20 hover:bg-amber-500/30 px-2.5 py-1 text-[11px] font-medium text-white transition"
+              >
+                {verifyOtpSent ? "Resend Code" : "Send Verification Code"}
               </button>
             </div>
           </div>

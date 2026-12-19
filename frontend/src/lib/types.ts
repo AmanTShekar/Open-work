@@ -44,6 +44,7 @@ export interface UserSummary {
   presence_settings?: PresenceSettings;
   is_org_owner: boolean;
   is_active: boolean;
+  email_verified?: boolean;
 }
 
 export interface PermissionDef {
@@ -559,7 +560,19 @@ export interface AuthBootstrapResponse {
   has_organization: boolean;
   registration_mode: "setup" | "invite_only" | "open";
   smtp_configured: boolean;
+  require_email_verification?: boolean;
   organization: OrganizationDTO | null;
+}
+
+export interface MailSettingsResponse {
+  configured: boolean;
+  source: "database" | "env" | "none";
+  host: string;
+  port: string;
+  username: string;
+  from: string;
+  has_password: boolean;
+  require_email_verification: boolean;
 }
 
 export interface OrgInviteDTO {

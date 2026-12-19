@@ -47,7 +47,22 @@ const ROLE_PERM_PRESETS = {
 
 export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthViewProps) {
   const [bootstrap, setBootstrap] = useState<AuthBootstrapResponse | null>(null);
-  const [mode, setMode] = useState<"login" | "setup" | "join" | "2fa" | "setup_done">("login");
+  const [mode, setMode] = useState<"login" | "setup" | "join" | "2fa" | "setup_done" | "forgot">("login");
+
+  // Forgot password & email check state
+  const [forgotIdent, setForgotIdent] = useState("");
+  const [forgotStep, setForgotStep] = useState<1 | 2>(1);
+  const [forgotEmail, setForgotEmail] = useState("");
+  const [forgotCode, setForgotCode] = useState("");
+  const [forgotNewPassword, setForgotNewPassword] = useState("");
+  const [forgotConfirm, setForgotConfirm] = useState("");
+  const [emailCheck, setEmailCheck] = useState<{
+    checkedFor: string;
+    valid_syntax: boolean;
+    mx_valid: boolean;
+    reason: string;
+  } | null>(null);
+  const [checkingEmail, setCheckingEmail] = useState(false);
 
   // Login / 2FA state
   const [identifier, setIdentifier] = useState("");
@@ -239,6 +254,75 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
       onAuthenticated(res.user);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function runEmailCheck(targetEmail: string) {
+    const clean = targetEmail.trim().toLowerCase();
+    if (!clean) {
+      setEmailCheck(null);
+      return;
+    }
+    setCheckingEmail(true);
+    try {
+      const res = await api.checkEmail(clean);
+      setEmailCheck({ checkedFor: clean, ...res });
+    } catch {
+      setEmailCheck(null);
+    } finally {
+      setCheckingEmail(false);
+    }
+  }
+
+  async function handleForgotRequest(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const res = await api.forgotPassword(forgotIdent.trim());
+      if (!res.mail_configured) {
+        setError(res.message);
+      } else {
+        if (forgotIdent.includes("@")) setForgotEmail(forgotIdent.trim().toLowerCase());
+        setForgotStep(2);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not send reset code");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleForgotConfirm(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (forgotNewPassword.length < 8) {
+      setError("New password must be at least 8 characters.");
+      return;
+    }
+    if (forgotNewPassword !== forgotConfirm) {
+      setError("Passwords do not match.");
+      return;
+    }
+    setLoading(true);
+    try {
+      await api.resetPassword({
+        email: forgotEmail.trim().toLowerCase(),
+        code: forgotCode.trim(),
+        new_password: forgotNewPassword,
+      });
+      setPassword("");
+      setIdentifier(forgotEmail.trim().toLowerCase());
+      setForgotStep(1);
+      setForgotCode("");
+      setForgotNewPassword("");
+      setForgotConfirm("");
+      setMode("login");
+      setError("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Reset failed");
     } finally {
       setLoading(false);
     }
@@ -441,13 +525,17 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
             {mode === "setup"
               ? "Guided Organization & Discord-Style Workspace Setup"
               : mode === "join"
-                ? "Accept Your Workspace Invitation"
-                : "Docs · Tasks · Channels · Voice · Git"}
+                ? bootstrap?.registration_mode === "invite_only"
+                  ? "Invite-Only Registration · Verify Your Invite Code"
+                  : "Accept Your Workspace Invitation"
+                : mode === "forgot"
+                  ? "Recover Account via Email Verification Code"
+                  : "Docs · Tasks · Channels · Voice · Git"}
           </p>
         </div>
 
         {/* Mode Switcher */}
-        {mode !== "2fa" && mode !== "setup_done" && (
+        {mode !== "2fa" && mode !== "setup_done" && mode !== "forgot" && (
           <div className="grid grid-cols-2 gap-1 rounded-xl border border-zinc-800/80 bg-zinc-900/60 p-1 mb-6 text-[13px]">
             <button
               type="button"
@@ -475,7 +563,7 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                   : "text-zinc-400 hover:text-zinc-200"
               }`}
             >
-              {!bootstrap?.initialized ? "Create Organization" : "Join / Create Account"}
+              {!bootstrap?.initialized ? "Create Organization" : "Join via Invite"}
             </button>
           </div>
         )}
@@ -507,7 +595,21 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
               />
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">Password</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[11px] font-medium text-zinc-400">Password</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError("");
+                    setForgotStep(1);
+                    if (identifier.includes("@")) setForgotIdent(identifier);
+                    setMode("forgot");
+                  }}
+                  className="text-[11px] text-indigo-300 hover:text-indigo-200 hover:underline transition"
+                >
+                  Forgot password?
+                </button>
+              </div>
               <input
                 type="password"
                 required
@@ -1012,13 +1114,20 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
           </div>
         )}
 
-        {/* JOIN VIA INVITE OR OPEN SIGNUP */}
+        {/* JOIN VIA INVITE (INVITE-ONLY FIRST STEP WHEN MANUAL) */}
         {mode === "join" && (
           <div className="space-y-4">
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5 space-y-2 text-xs">
-              <label className="block text-[11px] font-medium text-zinc-400">
-                Invite Code or Link Code (e.g. OW-XXXX-XXXX)
-              </label>
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-[11px] font-semibold text-zinc-200">
+                  Invite Code Required
+                </label>
+                {bootstrap?.registration_mode === "invite_only" && (
+                  <span className="rounded-full border border-amber-500/35 bg-amber-500/12 px-2 py-0.5 text-[10px] font-medium text-amber-200">
+                    Invite-Only
+                  </span>
+                )}
+              </div>
               <div className="flex gap-2">
                 <input
                   type="text"
@@ -1031,15 +1140,19 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                   type="button"
                   disabled={checkingInvite || !inviteCodeInput.trim()}
                   onClick={() => void loadInvitePreview(inviteCodeInput)}
-                  className="rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 disabled:opacity-45 px-3.5 py-2 text-xs font-medium text-white"
+                  className="rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-45 px-4 py-2 text-xs font-semibold text-zinc-950 transition"
                 >
                   {checkingInvite ? "Checking..." : "Verify"}
                 </button>
               </div>
-              {bootstrap?.registration_mode === "invite_only" && !invitePreview?.valid && (
-                <p className="text-[11px] text-amber-300 flex items-center gap-1.5 pt-0.5">
-                  <Link2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>{bootstrap.organization?.name || "This workspace"} is invite-only. Paste your invite code to join.</span>
+              {!invitePreview?.valid && (
+                <p className="text-[11px] text-zinc-400 flex items-center gap-1.5 pt-0.5 leading-relaxed">
+                  <Link2 className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <span>
+                    {bootstrap?.registration_mode === "invite_only"
+                      ? `${bootstrap.organization?.name || "This organization"} requires an invite code or invite link from an administrator before creating an account.`
+                      : "Enter your OW-XXXX-XXXX invite code to join with your assigned server & Discord role."}
+                  </span>
                 </p>
               )}
             </div>
@@ -1064,16 +1177,31 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
             {(invitePreview?.valid || bootstrap?.registration_mode === "open") && (
               <form onSubmit={handleJoinRegister} className="space-y-3">
                 <div>
-                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">Work Email</label>
-                  <input
-                    type="email"
-                    required
-                    readOnly={Boolean(invitePreview?.locked_email)}
-                    value={invitePreview?.locked_email || email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@company.com"
-                    className={`${inputClass} ${invitePreview?.locked_email ? "opacity-75 cursor-not-allowed" : ""}`}
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-medium text-zinc-400">Work Email</label>
+                    {checkingEmail ? (
+                      <span className="text-[10px] text-zinc-400">Checking MX...</span>
+                    ) : emailCheck && emailCheck.checkedFor === (invitePreview?.locked_email || email).trim().toLowerCase() ? (
+                      <span className={`text-[10px] font-medium ${emailCheck.valid_syntax && emailCheck.mx_valid ? "text-emerald-400" : "text-amber-300"}`}>
+                        {emailCheck.valid_syntax && emailCheck.mx_valid ? "✓ Verified domain" : emailCheck.reason}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex gap-1.5">
+                    <input
+                      type="email"
+                      required
+                      readOnly={Boolean(invitePreview?.locked_email)}
+                      value={invitePreview?.locked_email || email}
+                      onChange={(e) => {
+                        setEmail(e.target.value);
+                        setEmailCheck(null);
+                      }}
+                      onBlur={(e) => void runEmailCheck(e.target.value)}
+                      placeholder="you@company.com"
+                      className={`${inputClass} ${invitePreview?.locked_email ? "opacity-75 cursor-not-allowed" : ""}`}
+                    />
+                  </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
@@ -1099,6 +1227,76 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                   className="w-full rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 py-2.5 text-sm font-semibold text-zinc-950 transition cursor-pointer"
                 >
                   {loading ? "Joining workspace..." : invitePreview?.valid ? "Accept Invite & Create Account" : "Create Account"}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
+        {/* FORGOT PASSWORD FLOW */}
+        {mode === "forgot" && (
+          <div className="space-y-4">
+            {forgotStep === 1 ? (
+              <form onSubmit={handleForgotRequest} className="space-y-4">
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
+                    Account Email or Username
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={forgotIdent}
+                    onChange={(e) => setForgotIdent(e.target.value)}
+                    placeholder="amant.shekar@gmail.com"
+                    className={inputClass}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 py-2.5 text-sm font-semibold text-zinc-950 transition cursor-pointer"
+                >
+                  {loading ? "Sending reset email..." : "Send 6-Digit Reset Code"}
+                </button>
+                <div className="flex items-center justify-between text-xs pt-1">
+                  <button type="button" onClick={() => setForgotStep(2)} className="text-indigo-300 hover:underline">
+                    Already have a 6-digit code?
+                  </button>
+                  <button type="button" onClick={() => { setError(""); setMode("login"); }} className="text-zinc-400 hover:text-zinc-200">
+                    Back to Sign In
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleForgotConfirm} className="space-y-3.5">
+                <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2.5 text-xs text-indigo-100">
+                  Enter the 6-digit code sent to your inbox along with your new password.
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">Account Email</label>
+                  <input type="email" required value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} placeholder="you@company.com" className={inputClass} />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">6-Digit Reset Code</label>
+                  <input type="text" required value={forgotCode} onChange={(e) => setForgotCode(e.target.value)} placeholder="123456" className={`${inputClass} font-mono tracking-widest text-center`} />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">New Password</label>
+                  <input type="password" required minLength={8} value={forgotNewPassword} onChange={(e) => setForgotNewPassword(e.target.value)} placeholder="Minimum 8 characters" className={inputClass} />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-zinc-400 mb-1">Confirm New Password</label>
+                  <input type="password" required minLength={8} value={forgotConfirm} onChange={(e) => setForgotConfirm(e.target.value)} placeholder="Repeat password" className={inputClass} />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 py-2.5 text-sm font-semibold text-zinc-950 transition cursor-pointer"
+                >
+                  {loading ? "Resetting..." : "Update Password & Sign In"}
+                </button>
+                <button type="button" onClick={() => { setError(""); setMode("login"); }} className="w-full text-xs text-zinc-400 hover:text-zinc-200">
+                  Back to Sign In
                 </button>
               </form>
             )}

@@ -68,8 +68,11 @@ func NewApp(cfg *config.Config, pool *pgxpool.Pool, store *storage.Store, hub *w
 	// Public Auth endpoints with tight per-IP rate limiting
 	auth := v1.Group("/auth", authLimiter.Middleware("auth"))
 	auth.Get("/bootstrap", env.GetAuthBootstrap)
+	auth.Post("/check-email", env.CheckEmail)
 	auth.Post("/register", env.Register)
 	auth.Post("/login", env.Login)
+	auth.Post("/forgot-password", env.ForgotPassword)
+	auth.Post("/reset-password", env.ResetPassword)
 	auth.Post("/2fa/verify", env.Verify2FALogin)
 	auth.Post("/refresh", env.Refresh)
 	auth.Post("/logout", env.Logout)
@@ -93,6 +96,8 @@ func NewApp(cfg *config.Config, pool *pgxpool.Pool, store *storage.Store, hub *w
 	protected := v1.Group("", security.RequireAuth(cfg.JWTSecret, env.Blocklist), apiLimiter.Middleware("api"))
 
 	protected.Get("/auth/me", env.Me)
+	protected.Post("/auth/verify-email/send", env.SendVerificationEmail)
+	protected.Post("/auth/verify-email/confirm", env.ConfirmVerificationEmail)
 	protected.Get("/auth/state", env.GetWorkspaceState)
 	protected.Put("/auth/state", env.SaveWorkspaceState)
 	protected.Post("/auth/password", env.ChangePassword)
@@ -108,6 +113,9 @@ func NewApp(cfg *config.Config, pool *pgxpool.Pool, store *storage.Store, hub *w
 	// Organization Governance & Shareable/Email Invites
 	protected.Get("/organization", env.GetOrganization)
 	protected.Put("/organization", env.UpsertOrganization)
+	protected.Get("/organization/mail", env.GetMailSettings)
+	protected.Put("/organization/mail", env.UpsertMailSettings)
+	protected.Post("/organization/mail/test", env.TestMailSettings)
 	protected.Get("/invites", env.ListInvites)
 	protected.Post("/invites", env.CreateInvites)
 	protected.Post("/invites/accept", env.AcceptInvite)
@@ -118,6 +126,7 @@ func NewApp(cfg *config.Config, pool *pgxpool.Pool, store *storage.Store, hub *w
 	protected.Get("/users", env.ListUsers)
 	protected.Get("/users/tag-availability", env.CheckUserTagAvailability)
 	protected.Post("/users", env.CreateUser)
+	protected.Post("/users/:userId/password-reset-link", env.AdminCreatePasswordResetLink)
 	protected.Patch("/users/:userId/active", env.UpdateUserActive)
 	protected.Patch("/users/me/presence", env.UpdateMyPresence)
 	protected.Patch("/users/me/profile", env.UpdateMyProfile)

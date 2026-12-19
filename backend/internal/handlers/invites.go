@@ -171,12 +171,15 @@ func (e *Env) GetAuthBootstrap(c *fiber.Ctx) error {
 		}
 	}
 
+	smtpCfg, _, reqVerify := e.resolveRuntimeSMTP(c.Context())
+
 	return c.JSON(fiber.Map{
-		"initialized":       initialized,
-		"has_organization":  org != nil,
-		"registration_mode": regMode,
-		"smtp_configured":   e.Config.SMTPConfigured(),
-		"organization":      pubOrg,
+		"initialized":                initialized,
+		"has_organization":           org != nil,
+		"registration_mode":          regMode,
+		"smtp_configured":            smtpCfg.Configured(),
+		"require_email_verification": reqVerify,
+		"organization":               pubOrg,
 	})
 }
 
@@ -186,10 +189,12 @@ func (e *Env) GetOrganization(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to fetch organization"})
 	}
+	smtpCfg, _, reqVerify := e.resolveRuntimeSMTP(c.Context())
 	return c.JSON(fiber.Map{
-		"has_organization": org != nil,
-		"organization":     org,
-		"smtp_configured":  e.Config.SMTPConfigured(),
+		"has_organization":           org != nil,
+		"organization":               org,
+		"smtp_configured":            smtpCfg.Configured(),
+		"require_email_verification": reqVerify,
 	})
 }
 
@@ -526,14 +531,18 @@ func (e *Env) CreateInvites(c *fiber.Ctx) error {
 	for _, em := range body.Emails {
 		addEmail(em)
 	}
-	for _, em := range targetEmails {
-		if !strings.Contains(em, "@") {
-			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": fmt.Sprintf("invalid email address: %s", em)})
+	for i, rawEm := range targetEmails {
+		normEm, err := validateEmailSyntax(rawEm)
+		if err != nil {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": fmt.Sprintf("invalid email address (%s): %s", rawEm, err.Error())})
 		}
+		targetEmails[i] = normEm
 	}
 	if len(targetEmails) == 0 {
 		targetEmails = []string{""}
 	}
+
+	smtpCfg, _, _ := e.resolveRuntimeSMTP(c.Context())
 
 	var orgIDPtr *string
 	orgName := "OpenWork"
@@ -572,8 +581,8 @@ func (e *Env) CreateInvites(c *fiber.Ctx) error {
 		inviteURL := e.buildInviteURL(code)
 		if em != "" {
 			if body.SendEmail {
-				if e.Config.SMTPConfigured() {
-					if serr := sendInviteEmail(e.Config, em, orgName, wgName, roleName, inviterName, inviteURL, body.Note); serr != nil {
+				if smtpCfg.Configured() {
+					if serr := sendInviteEmailWithSMTP(smtpCfg, em, orgName, wgName, roleName, inviterName, inviteURL, body.Note); serr != nil {
 						emailStatus = "failed"
 						emailErr = serr.Error()
 					} else {
@@ -638,7 +647,7 @@ func (e *Env) CreateInvites(c *fiber.Ctx) error {
 
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{
 		"invites":         created,
-		"smtp_configured": e.Config.SMTPConfigured(),
+		"smtp_configured": smtpCfg.Configured(),
 	})
 }
 
@@ -706,9 +715,10 @@ func (e *Env) ListInvites(c *fiber.Ctx) error {
 		d.InviteURL = e.buildInviteURL(d.Code)
 		list = append(list, d)
 	}
+	smtpCfg, _, _ := e.resolveRuntimeSMTP(c.Context())
 	return c.JSON(fiber.Map{
 		"invites":         list,
-		"smtp_configured": e.Config.SMTPConfigured(),
+		"smtp_configured": smtpCfg.Configured(),
 	})
 }
 
@@ -746,11 +756,12 @@ func (e *Env) ResendInvite(c *fiber.Ctx) error {
 	if email == "" {
 		return c.JSON(fiber.Map{"email_status": "link_only", "invite_url": inviteURL})
 	}
-	if !e.Config.SMTPConfigured() {
+	smtpCfg, _, _ := e.resolveRuntimeSMTP(c.Context())
+	if !smtpCfg.Configured() {
 		_, _ = e.Pool.Exec(c.Context(), `UPDATE org_invites SET email_status = 'manual', email_error = '' WHERE id = $1`, inviteID)
 		return c.JSON(fiber.Map{"email_status": "manual", "invite_url": inviteURL, "smtp_configured": false})
 	}
-	if serr := sendInviteEmail(e.Config, email, orgName, wgName, roleName, inviterName, inviteURL, note); serr != nil {
+	if serr := sendInviteEmailWithSMTP(smtpCfg, email, orgName, wgName, roleName, inviterName, inviteURL, note); serr != nil {
 		_, _ = e.Pool.Exec(c.Context(), `UPDATE org_invites SET email_status = 'failed', email_error = $2 WHERE id = $1`, inviteID, serr.Error())
 		return c.Status(fiber.StatusBadGateway).JSON(fiber.Map{"error": serr.Error(), "email_status": "failed", "invite_url": inviteURL})
 	}

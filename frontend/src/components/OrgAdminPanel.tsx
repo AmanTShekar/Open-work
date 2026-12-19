@@ -13,6 +13,7 @@ import {
   Globe,
   HardDrive,
   Hash,
+  KeyRound,
   Link2,
   Lock,
   Mail,
@@ -104,7 +105,7 @@ interface OrgAdminPanelProps {
   onOpenRolesTab?: (groupId: string) => void;
 }
 
-type AdminSection = "all" | "org_invites" | "governance" | "infrastructure" | "users" | "git" | "audit";
+type AdminSection = "all" | "org_invites" | "mail" | "governance" | "infrastructure" | "users" | "git" | "audit";
 type AuditCategory =
   | "all"
   | "auth"
@@ -215,6 +216,20 @@ export function OrgAdminPanel({
   const [creatingRole, setCreatingRole] = useState(false);
   const [assigningUserId, setAssigningUserId] = useState("");
 
+  // Mail service (SMTP) & password reset link issuance state
+  const [mailHost, setMailHost] = useState("");
+  const [mailPort, setMailPort] = useState("587");
+  const [mailUser, setMailUser] = useState("");
+  const [mailPass, setMailPass] = useState("");
+  const [mailFrom, setMailFrom] = useState("");
+  const [mailHasPass, setMailHasPass] = useState(false);
+  const [mailSource, setMailSource] = useState<"database" | "env" | "none">("none");
+  const [requireVerify, setRequireVerify] = useState(false);
+  const [savingMail, setSavingMail] = useState(false);
+  const [testMailTo, setTestMailTo] = useState("");
+  const [testingMail, setTestingMail] = useState(false);
+  const [issuedReset, setIssuedReset] = useState<{ email: string; code: string; reset_url: string; email_sent: boolean } | null>(null);
+
   useEffect(() => {
     if (organization) {
       setOrgName(organization.name);
@@ -254,11 +269,12 @@ export function OrgAdminPanel({
       setLoadingTelemetry(true);
     }
     try {
-      const [logRes, pushRes, statusRes, invRes] = await Promise.allSettled([
+      const [logRes, pushRes, statusRes, invRes, mailRes] = await Promise.allSettled([
         api.listAuditLogs(),
         api.listGlobalPushEvents(),
         api.getSystemStatus(),
         api.listInvites(),
+        api.getMailSettings(),
       ]);
       if (logRes.status === "fulfilled") setLogs(logRes.value.audit_logs);
       if (pushRes.status === "fulfilled") setPushEvents(pushRes.value.push_events);
@@ -266,6 +282,16 @@ export function OrgAdminPanel({
       if (invRes.status === "fulfilled") {
         setInvites(invRes.value.invites);
         setSmtpConfigured(invRes.value.smtp_configured);
+      }
+      if (mailRes.status === "fulfilled") {
+        setMailHost(mailRes.value.host || "");
+        setMailPort(mailRes.value.port || "587");
+        setMailUser(mailRes.value.username || "");
+        setMailFrom(mailRes.value.from || "");
+        setMailHasPass(mailRes.value.has_password);
+        setMailSource(mailRes.value.source);
+        setRequireVerify(mailRes.value.require_email_verification);
+        setSmtpConfigured(mailRes.value.configured);
       }
       setLastUpdated(new Date());
     } finally {
@@ -305,6 +331,66 @@ export function OrgAdminPanel({
       })
       .catch(() => setInviteGroupRoles([]));
   }, [inviteGroupId]);
+
+  async function handleSaveMailSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setErr("");
+    setSuccessMsg("");
+    setSavingMail(true);
+    try {
+      await api.upsertMailSettings({
+        host: mailHost.trim(),
+        port: mailPort.trim() || "587",
+        username: mailUser.trim(),
+        password: mailPass || undefined,
+        from: mailFrom.trim(),
+        require_email_verification: requireVerify,
+      });
+      setMailPass("");
+      setSuccessMsg("Saved encrypted SMTP mail configuration for invites, verification OTPs & password resets.");
+      onOrganizationChanged?.();
+      await loadTelemetry(true);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Failed to save mail settings");
+    } finally {
+      setSavingMail(false);
+    }
+  }
+
+  async function handleSendTestMail(e: React.FormEvent) {
+    e.preventDefault();
+    setErr("");
+    setSuccessMsg("");
+    setTestingMail(true);
+    try {
+      const res = await api.testMailSettings(testMailTo.trim());
+      setSuccessMsg(`Test email delivered cleanly to ${res.to} (MX verified: ${res.mx_valid ? "yes" : "fallback"}).`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Test email failed");
+    } finally {
+      setTestingMail(false);
+    }
+  }
+
+  async function handleIssueResetLink(userId: string) {
+    setErr("");
+    setSuccessMsg("");
+    setBusyUserId(userId);
+    try {
+      const res = await api.adminIssuePasswordReset(userId);
+      setIssuedReset(res);
+      handleCopyRef(`reset:${userId}`, res.reset_url);
+      setSuccessMsg(
+        res.email_sent
+          ? `Sent 6-digit reset code & link to ${res.email}.`
+          : `Generated 15-min password reset link for ${res.email} (copied to clipboard).`
+      );
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not create password reset link");
+    } finally {
+      setBusyUserId("");
+    }
+  }
 
   async function handleSaveOrganization(e: React.FormEvent) {
     e.preventDefault();
@@ -677,6 +763,7 @@ export function OrgAdminPanel({
             [
               ["all", "All Sections"],
               ["org_invites", `Org & Invites (${invites.filter((i) => !i.revoked_at).length})`],
+              ["mail", `Mail Service${smtpConfigured ? " (On)" : ""}`],
               ["governance", "Channels & Roles"],
               ["infrastructure", "System & Backups"],
               ["users", `Users (${filteredUsers.length})`],
@@ -1222,6 +1309,162 @@ export function OrgAdminPanel({
         </section>
       )}
 
+      {/* Mail Service (SMTP), Email Check & Password Reset Delivery */}
+      {(activeSection === "all" || activeSection === "mail") && (
+        <section aria-label="Mail Service and Forgot Password SMTP" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <Mail className="w-5 h-5 text-sky-400" />
+              <h2 className="text-xl font-bold tracking-tight text-white">
+                Mail Service (SMTP, Verification &amp; Forgot Password)
+              </h2>
+            </div>
+            <span
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                smtpConfigured
+                  ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-300"
+                  : "border-amber-500/35 bg-amber-500/12 text-amber-200"
+              }`}
+            >
+              {smtpConfigured ? `Active (${mailSource})` : "Not Configured Yet"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+            <form onSubmit={handleSaveMailSettings} className="xl:col-span-8 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
+                <span className="text-sm font-semibold text-white">Quick Provider Presets</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    ["Gmail App Password", "smtp.gmail.com", "587"],
+                    ["AWS SES (Mumbai)", "email-smtp.ap-south-1.amazonaws.com", "587"],
+                    ["Brevo SMTP", "smtp-relay.brevo.com", "587"],
+                    ["Resend SMTP", "smtp.resend.com", "587"],
+                  ].map(([lbl, h, p]) => (
+                    <button
+                      key={lbl}
+                      type="button"
+                      onClick={() => {
+                        setMailHost(h);
+                        setMailPort(p);
+                      }}
+                      className="rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200"
+                    >
+                      {lbl}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] text-zinc-400 mb-1">SMTP Host</label>
+                  <input
+                    type="text"
+                    required
+                    value={mailHost}
+                    onChange={(e) => setMailHost(e.target.value)}
+                    placeholder="smtp.gmail.com"
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">SMTP Port</label>
+                  <input
+                    type="text"
+                    required
+                    value={mailPort}
+                    onChange={(e) => setMailPort(e.target.value)}
+                    placeholder="587"
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">SMTP Username</label>
+                  <input
+                    type="text"
+                    value={mailUser}
+                    onChange={(e) => setMailUser(e.target.value)}
+                    placeholder="amant.shekar@gmail.com or SES SMTP user"
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">
+                    SMTP Password / App Password {mailHasPass ? "(encrypted & saved)" : ""}
+                  </label>
+                  <input
+                    type="password"
+                    value={mailPass}
+                    onChange={(e) => setMailPass(e.target.value)}
+                    placeholder={mailHasPass ? "Leave blank to keep saved password" : "App Password or SMTP secret"}
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                <div>
+                  <label className="block text-[11px] text-zinc-400 mb-1">From Email Header</label>
+                  <input
+                    type="text"
+                    required
+                    value={mailFrom}
+                    onChange={(e) => setMailFrom(e.target.value)}
+                    placeholder="aanandham.go <amant.shekar@gmail.com>"
+                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                  />
+                </div>
+                <label className="flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-2.5 cursor-pointer mt-4 sm:mt-5">
+                  <input
+                    type="checkbox"
+                    checked={requireVerify}
+                    onChange={(e) => setRequireVerify(e.target.checked)}
+                    className="accent-indigo-500 w-4 h-4"
+                  />
+                  <span className="text-zinc-200">Prompt new users to verify inbox OTP</span>
+                </label>
+              </div>
+
+              <button
+                type="submit"
+                disabled={savingMail}
+                className="inline-flex items-center gap-2 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-zinc-950 transition"
+              >
+                <span>{savingMail ? "Saving Encrypted Config..." : "Save Mail Settings"}</span>
+              </button>
+            </form>
+
+            <form onSubmit={handleSendTestMail} className="xl:col-span-4 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs flex flex-col justify-between">
+              <div className="space-y-2.5">
+                <h3 className="text-sm font-semibold text-white">Test Email Delivery &amp; MX Check</h3>
+                <p className="text-zinc-400 leading-relaxed">
+                  Verifies recipient domain MX records and sends a live test email to confirm Forgot Password &amp; Invites work end-to-end.
+                </p>
+                <input
+                  type="email"
+                  value={testMailTo}
+                  onChange={(e) => setTestMailTo(e.target.value)}
+                  placeholder="amant.shekar@gmail.com"
+                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={testingMail || !smtpConfigured}
+                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 py-2.5 text-xs font-semibold text-white transition"
+              >
+                <Send className="w-3.5 h-3.5" />
+                <span>{testingMail ? "Sending Test..." : "Send Test Email"}</span>
+              </button>
+            </form>
+          </div>
+        </section>
+      )}
+
       {/* Infrastructure & Encrypted Backup Readiness */}
       {(activeSection === "all" || activeSection === "infrastructure") && systemStatus && (
         <section aria-label="System Readiness and Encrypted Backups" className="space-y-4">
@@ -1402,7 +1645,14 @@ export function OrgAdminPanel({
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-zinc-300">{u.email}</td>
+                    <td className="px-4 py-3 text-zinc-300">
+                      <div className="flex flex-col gap-0.5">
+                        <span>{u.email}</span>
+                        <span className={`text-[10px] font-medium ${u.email_verified ? "text-emerald-400" : "text-amber-300"}`}>
+                          {u.email_verified ? "✓ Verified" : "Unverified"}
+                        </span>
+                      </div>
+                    </td>
                     <td className="px-4 py-3">
                       {u.is_org_owner ? (
                         <span className="inline-flex items-center rounded-full border border-amber-500/35 bg-amber-500/15 text-amber-200 px-2.5 py-0.5 text-[11px] font-semibold">
@@ -1449,29 +1699,41 @@ export function OrgAdminPanel({
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      {!u.is_org_owner ? (
+                      <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           disabled={busyUserId === u.id}
-                          onClick={() => toggleActive(u)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 disabled:opacity-50 ${
-                            u.is_active
-                              ? "border-zinc-700 bg-zinc-900 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200 text-zinc-200"
-                              : "border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200"
-                          }`}
+                          onClick={() => void handleIssueResetLink(u.id)}
+                          title="Generate or email a 15-minute password reset link & code"
+                          className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-200 transition disabled:opacity-50"
                         >
-                          <Power className="w-3.5 h-3.5" />
-                          <span>
-                            {busyUserId === u.id
-                              ? "Updating..."
-                              : u.is_active
-                                ? "Deactivate"
-                                : "Reactivate"}
-                          </span>
+                          <KeyRound className="w-3.5 h-3.5 text-indigo-300" />
+                          <span>Reset</span>
                         </button>
-                      ) : (
-                        <span className="text-xs text-zinc-500">Protected</span>
-                      )}
+                        {!u.is_org_owner ? (
+                          <button
+                            type="button"
+                            disabled={busyUserId === u.id}
+                            onClick={() => toggleActive(u)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 disabled:opacity-50 ${
+                              u.is_active
+                                ? "border-zinc-700 bg-zinc-900 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200 text-zinc-200"
+                                : "border-emerald-500/35 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200"
+                            }`}
+                          >
+                            <Power className="w-3.5 h-3.5" />
+                            <span>
+                              {busyUserId === u.id
+                                ? "Updating..."
+                                : u.is_active
+                                  ? "Deactivate"
+                                  : "Reactivate"}
+                            </span>
+                          </button>
+                        ) : (
+                          <span className="text-xs text-zinc-500">Protected</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -1485,6 +1747,32 @@ export function OrgAdminPanel({
               </tbody>
             </table>
           </div>
+
+          {issuedReset && (
+            <div className="rounded-2xl border border-indigo-500/35 bg-indigo-500/10 p-4 text-xs space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-indigo-100">
+                  15-Min Password Reset Issued for {issuedReset.email} ({issuedReset.email_sent ? "Emailed" : "Manual Link"})
+                </span>
+                <button type="button" onClick={() => setIssuedReset(null)} className="text-zinc-400 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <p className="text-zinc-200">
+                6-Digit Code: <span className="font-mono font-bold text-white">{issuedReset.code}</span>
+              </p>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] text-zinc-300 truncate">{issuedReset.reset_url}</span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyRef("issued-reset", issuedReset.reset_url)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-[11px] text-white shrink-0"
+                >
+                  <Copy className="w-3 h-3" /> Copy Link
+                </button>
+              </div>
+            </div>
+          )}
         </section>
       )}
 

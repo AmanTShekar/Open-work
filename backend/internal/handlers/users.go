@@ -22,7 +22,7 @@ const (
 	MaxTagChangesPerWindow = 2
 	TagChangeWindow        = 30 * 24 * time.Hour
 
-	userSummarySelectCols = `id, email, username, display_name, user_tag, tag_change_history, avatar_url, bio, pronouns, accent_color, banner_color, avatar_badge, status, custom_status, status_source, custom_status_expires_at, presence_settings, is_org_owner, is_active`
+	userSummarySelectCols = `id, email, username, display_name, user_tag, tag_change_history, avatar_url, bio, pronouns, accent_color, banner_color, avatar_badge, status, custom_status, status_source, custom_status_expires_at, presence_settings, is_org_owner, is_active, email_verified`
 )
 
 var (
@@ -343,7 +343,7 @@ func scanUserSummaryWithHistory(row pgx.Row, extraDest ...any) (UserSummary, []b
 		&u.ID, &u.Email, &u.Username, &u.DisplayName, &u.UserTag, &historyRaw,
 		&u.AvatarURL, &u.Bio, &u.Pronouns, &u.AccentColor, &u.BannerColor, &u.AvatarBadge,
 		&u.Status, &u.CustomStatus, &u.StatusSource, &u.CustomStatusExpiresAt, &presenceRaw,
-		&u.IsOrgOwner, &u.IsActive,
+		&u.IsOrgOwner, &u.IsActive, &u.EmailVerified,
 	}
 	dest = append(dest, extraDest...)
 	if err := row.Scan(dest...); err != nil {
@@ -422,10 +422,13 @@ func (e *Env) CreateUser(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid request body"})
 	}
 
-	email := strings.ToLower(strings.TrimSpace(body.Email))
+	email, emailErr := validateEmailSyntax(body.Email)
+	if emailErr != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": emailErr.Error()})
+	}
 	username := strings.ToLower(strings.TrimSpace(body.Username))
 	displayName := strings.TrimSpace(body.DisplayName)
-	if email == "" || !strings.Contains(email, "@") || !usernameRe.MatchString(username) {
+	if !usernameRe.MatchString(username) {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "valid email and username (3-32 chars) required"})
 	}
 	if displayName == "" {
@@ -443,8 +446,8 @@ func (e *Env) CreateUser(c *fiber.Ctx) error {
 	}
 
 	u, err := scanUserSummary(e.Pool.QueryRow(c.Context(), `
-		INSERT INTO users (email, username, display_name, user_tag, password_hash, is_org_owner)
-		VALUES ($1, $2, $3, $4, $5, FALSE)
+		INSERT INTO users (email, username, display_name, user_tag, password_hash, is_org_owner, email_verified, email_verified_at)
+		VALUES ($1, $2, $3, $4, $5, FALSE, TRUE, NOW())
 		RETURNING `+userSummarySelectCols,
 		email, username, displayName, userTag, pwHash))
 	if err != nil {
