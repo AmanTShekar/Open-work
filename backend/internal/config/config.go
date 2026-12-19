@@ -24,6 +24,8 @@ type Config struct {
 	S3Bucket           string
 	S3AccessKey        string
 	S3SecretKey        string
+	S3UseIAM           bool
+	S3PathStyle        bool
 	GoogleClientID     string
 	GoogleClientSecret string
 	GoogleRedirectURL  string
@@ -69,8 +71,21 @@ func Load() *Config {
 
 	cookieSecure, _ := strconv.ParseBool(getEnv("COOKIE_SECURE", "false"))
 
-	s3Endpoint := strings.TrimRight(getEnv("S3_ENDPOINT", "http://localhost:9000"), "/")
-	s3Public := strings.TrimRight(getEnv("S3_PUBLIC_ENDPOINT", s3Endpoint), "/")
+	s3UseIAM, _ := strconv.ParseBool(getEnv("S3_USE_IAM", "false"))
+	defaultEndpoint := "http://localhost:9000"
+	defaultKey := "minioadmin"
+	if s3UseIAM {
+		defaultEndpoint = ""
+		defaultKey = ""
+	}
+	s3Endpoint := strings.TrimRight(getEnvExplicit("S3_ENDPOINT", defaultEndpoint), "/")
+	s3Public := strings.TrimRight(getEnvExplicit("S3_PUBLIC_ENDPOINT", s3Endpoint), "/")
+	s3PathStyle := s3Endpoint != ""
+	if raw, ok := os.LookupEnv("S3_PATH_STYLE"); ok && strings.TrimSpace(raw) != "" {
+		if parsed, err := strconv.ParseBool(strings.TrimSpace(raw)); err == nil {
+			s3PathStyle = parsed
+		}
+	}
 
 	return &Config{
 		Port:               port,
@@ -84,8 +99,10 @@ func Load() *Config {
 		S3PublicEndpoint:   s3Public,
 		S3Region:           getEnv("S3_REGION", "auto"),
 		S3Bucket:           getEnv("S3_BUCKET", "nexus-assets"),
-		S3AccessKey:        getEnv("S3_ACCESS_KEY", "minioadmin"),
-		S3SecretKey:        getEnv("S3_SECRET_KEY", "minioadmin"),
+		S3AccessKey:        getEnvExplicit("S3_ACCESS_KEY", defaultKey),
+		S3SecretKey:        getEnvExplicit("S3_SECRET_KEY", defaultKey),
+		S3UseIAM:           s3UseIAM,
+		S3PathStyle:        s3PathStyle,
 		GoogleClientID:     getEnv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
 		GoogleRedirectURL:  getEnv("GOOGLE_REDIRECT_URL", "http://localhost:8080/api/v1/integrations/gdrive/callback"),
@@ -131,6 +148,13 @@ func loadDotEnv(path string) {
 func getEnv(key, fallback string) string {
 	if val := strings.TrimSpace(os.Getenv(key)); val != "" {
 		return val
+	}
+	return fallback
+}
+
+func getEnvExplicit(key, fallback string) string {
+	if val, ok := os.LookupEnv(key); ok {
+		return strings.TrimSpace(val)
 	}
 	return fallback
 }

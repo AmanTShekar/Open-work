@@ -1,0 +1,38 @@
+{$APP_DOMAIN:openwork.aanandham.in} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	handle /health {
+		reverse_proxy api:8080
+	}
+
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle /livekit {
+		redir /livekit/ 308
+	}
+
+	handle_path /livekit/* {
+		reverse_proxy livekit:7880
+	}
+
+	handle /git {
+		redir /git/ 308
+	}
+
+	handle_path /git/* {
+		reverse_proxy gitea:3000
+	}
+
+	handle {
+		reverse_proxy frontend:3000
+	}
+}

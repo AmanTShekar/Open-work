@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/google/uuid"
@@ -61,21 +60,9 @@ type Store struct {
 	localSecret    [32]byte
 }
 
-// NewStore builds an S3-compatible client usable with both Cloudflare R2 and MinIO.
+// NewStore builds an S3-compatible client usable with AWS S3 (IAM/static), OCI Object Storage, R2, and MinIO.
 func NewStore(cfg *config.Config) *Store {
-	creds := credentials.NewStaticCredentialsProvider(cfg.S3AccessKey, cfg.S3SecretKey, "")
-
-	newClient := func(endpoint string) *s3.Client {
-		return s3.New(s3.Options{
-			Region:       cfg.S3Region,
-			Credentials:  creds,
-			BaseEndpoint: aws.String(endpoint),
-			UsePathStyle: true,
-		})
-	}
-
-	internalClient := newClient(cfg.S3Endpoint)
-	publicClient := newClient(cfg.S3PublicEndpoint)
+	internalClient, publicClient := newS3ClientPair(cfg)
 
 	return &Store{
 		client:    internalClient,

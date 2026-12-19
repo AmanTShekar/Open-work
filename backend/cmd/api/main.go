@@ -36,14 +36,14 @@ func main() {
 	}
 
 	store := storage.NewStore(cfg)
-	bucketCtx, bucketCancel := context.WithTimeout(ctx, 3*time.Second)
+	bucketCtx, bucketCancel := context.WithTimeout(ctx, 5*time.Second)
 	if err := store.EnsureBucket(bucketCtx); err != nil {
 		localDir := filepath.Join(".", "data", "storage")
 		localPublic := fmt.Sprintf("http://localhost:%s/api/v1/local-storage/object", cfg.Port)
 		if lerr := store.EnableLocalFallback(localDir, localPublic, cfg.JWTSecret); lerr != nil {
 			log.Printf("warning: object storage bucket check failed (%v) and local fallback init failed: %v", err, lerr)
 		} else {
-			log.Printf("object storage MinIO/R2 offline (%v); local disk storage fallback enabled at %s", err, localDir)
+			log.Printf("object storage unreachable (%v); local disk storage fallback enabled at %s", err, localDir)
 		}
 	}
 	bucketCancel()

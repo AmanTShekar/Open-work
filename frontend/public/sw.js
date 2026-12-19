@@ -29,6 +29,8 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/" ||
     url.pathname.startsWith("/_next/") ||
     url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/git/") ||
+    url.pathname.startsWith("/livekit/") ||
     url.pathname.startsWith("/share/") ||
     event.request.headers.has("authorization")
   ) {

@@ -173,3 +173,39 @@ func TestLocalFallbackLifecycleAndSecurity(t *testing.T) {
 		t.Fatalf("expected SVG to be forced download/octet-stream, got disp=%q mime=%q err=%v", disp, safeMime, err)
 	}
 }
+
+func TestS3ClientEndpointsAndVirtualHostedMode(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "AKIATESTSTATIC123")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "test-secret-for-presign-unit-test")
+
+	awsStore := NewStore(&config.Config{
+		S3UseIAM:    true,
+		S3Region:    "ap-south-1",
+		S3Bucket:    "openwork-prod-media",
+		S3PathStyle: false,
+	})
+	putURL, err := awsStore.PresignPut(context.Background(), "groups/g1/demo.png", "image/png", 5*time.Minute)
+	if err != nil {
+		t.Fatalf("PresignPut AWS S3 mode failed: %v", err)
+	}
+	if !strings.HasPrefix(putURL, "https://openwork-prod-media.s3.ap-south-1.amazonaws.com/groups/g1/demo.png") {
+		t.Fatalf("expected virtual-hosted ap-south-1 AWS S3 URL, got %q", putURL)
+	}
+
+	ociStore := NewStore(&config.Config{
+		S3Endpoint:       "https://ns.compat.objectstorage.ap-hyderabad-1.oraclecloud.com",
+		S3PublicEndpoint: "https://ns.compat.objectstorage.ap-hyderabad-1.oraclecloud.com",
+		S3Region:         "ap-hyderabad-1",
+		S3Bucket:         "openwork-media",
+		S3AccessKey:      "oci-key",
+		S3SecretKey:      "oci-secret",
+		S3PathStyle:      true,
+	})
+	ociPutURL, err := ociStore.PresignPut(context.Background(), "groups/g1/demo.png", "image/png", 5*time.Minute)
+	if err != nil {
+		t.Fatalf("PresignPut OCI compat mode failed: %v", err)
+	}
+	if !strings.HasPrefix(ociPutURL, "https://ns.compat.objectstorage.ap-hyderabad-1.oraclecloud.com/openwork-media/groups/g1/demo.png") {
+		t.Fatalf("expected custom path-style endpoint URL, got %q", ociPutURL)
+	}
+}

@@ -20,10 +20,13 @@ import (
 // NewApp constructs the Fiber HTTP server with security headers, rate limiting, and Phase 1-4 routes.
 func NewApp(cfg *config.Config, pool *pgxpool.Pool, store *storage.Store, hub *ws.Hub, git *gitclient.Client) *fiber.App {
 	app := fiber.New(fiber.Config{
-		AppName:      "Nexus Workspace API",
-		BodyLimit:    24 * 1024 * 1024,
-		ReadTimeout:  15 * time.Second,
-		WriteTimeout: 15 * time.Second,
+		AppName:                 "Nexus Workspace API",
+		BodyLimit:               24 * 1024 * 1024,
+		ReadTimeout:             15 * time.Second,
+		WriteTimeout:            15 * time.Second,
+		ProxyHeader:             fiber.HeaderXForwardedFor,
+		EnableTrustedProxyCheck: true,
+		TrustedProxies:          []string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"},
 	})
 
 	app.Use(recover.New())

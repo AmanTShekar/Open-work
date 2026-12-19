@@ -29,4 +29,16 @@ func TestLoadDotEnvAndOriginGuard(t *testing.T) {
 	if cfg.FrontendOrigin == "*" {
 		t.Fatal("expected wildcard origin to be rejected for credentialed CORS")
 	}
+
+	t.Setenv("S3_USE_IAM", "true")
+	t.Setenv("S3_ENDPOINT", "")
+	t.Setenv("S3_PUBLIC_ENDPOINT", "")
+	t.Setenv("S3_ACCESS_KEY", "")
+	t.Setenv("S3_SECRET_KEY", "")
+	t.Setenv("S3_REGION", "ap-south-1")
+	t.Setenv("S3_BUCKET", "openwork-prod-media")
+	iamCfg := Load()
+	if !iamCfg.S3UseIAM || iamCfg.S3Endpoint != "" || iamCfg.S3AccessKey != "" || iamCfg.S3PathStyle {
+		t.Fatalf("expected IAM mode without MinIO fallbacks, got %+v", iamCfg)
+	}
 }

@@ -979,6 +979,10 @@ export const guestApi = {
 };
 
 export function buildWebSocketURL(): string {
+  if (API_BASE.startsWith("/") && typeof window !== "undefined") {
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    return `${proto}//${window.location.host}${API_BASE}/ws?token=${encodeURIComponent(accessTokenMemory)}`;
+  }
   const wsBase = API_BASE.replace(/^http/, "ws");
   return `${wsBase}/ws?token=${encodeURIComponent(accessTokenMemory)}`;
 }
