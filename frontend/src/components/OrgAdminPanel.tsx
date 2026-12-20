@@ -3,10 +3,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Activity,
-  AlertTriangle,
   Building2,
   Check,
-  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   GitCommit,
@@ -24,7 +24,6 @@ import {
   Search,
   Send,
   Shield,
-  ShieldAlert,
   Trash2,
   UserPlus,
   Users,
@@ -106,7 +105,14 @@ interface OrgAdminPanelProps {
   onOpenRolesTab?: (groupId: string) => void;
 }
 
-type AdminSection = "all" | "org_invites" | "mail" | "governance" | "infrastructure" | "users" | "git" | "audit";
+type AdminSection =
+  | "all"
+  | "org_invites"
+  | "mail"
+  | "governance"
+  | "infrastructure"
+  | "users"
+  | "activity";
 type AuditCategory =
   | "all"
   | "auth"
@@ -180,6 +186,11 @@ export function OrgAdminPanel({
   const [activeSection, setActiveSection] = useState<AdminSection>(() =>
     typeof window !== "undefined" && window.innerWidth < 768 ? "org_invites" : "all"
   );
+  const [activityTab, setActivityTab] = useState<"audit" | "git">("audit");
+  const [showOrgDetails, setShowOrgDetails] = useState(false);
+  const [showAddUserForm, setShowAddUserForm] = useState(false);
+  const [showCreateChannelForm, setShowCreateChannelForm] = useState(false);
+  const [showCreateRoleForm, setShowCreateRoleForm] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [auditCategory, setAuditCategory] = useState<AuditCategory>("all");
 
@@ -671,197 +682,116 @@ export function OrgAdminPanel({
 
   const readySubsystemsCount = subsystems.filter(([, ok]) => ok).length;
   const activeUsersCount = users.filter((u) => u.is_active).length;
+  const activeInvitesCount = invites.filter((i) => !i.revoked_at).length;
 
   return (
-    <div className="p-3.5 sm:p-8 lg:p-10 space-y-5 sm:space-y-8 max-w-7xl mx-auto">
-      {/* Command Header */}
-      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 sm:pb-6 border-b border-zinc-800/85">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/35 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-200">
-            <ShieldAlert className="w-3.5 h-3.5 text-amber-400" />
-            <span>Organization Owner Controls</span>
+    <div className="p-4 sm:p-6 lg:p-8 space-y-5 sm:space-y-6 max-w-6xl mx-auto">
+      {/* Minimalist Owner Header */}
+      <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800/80">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+              Owner Admin
+            </h1>
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-zinc-800 bg-zinc-900/90 px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              {orgName || "Workspace"} · {orgRegMode === "invite_only" ? "Invite-Only" : "Open"}
+            </span>
           </div>
-          <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-white">
-            Owner Command &amp; Security Audit
-          </h1>
-          <p className="text-xs sm:text-sm text-zinc-300 max-w-2xl leading-relaxed">
-            Monitor workspace subsystems, provision and govern company accounts, inspect Git pushes across repos, and audit security activity in real time.
+          <p className="text-xs text-zinc-400 mt-1">
+            {activeUsersCount}/{users.length} active members · {readySubsystemsCount}/{subsystems.length} services ready
+            {lastUpdated ? ` · Synced ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2.5 w-full lg:w-auto shrink-0">
-          {lastUpdated && (
-            <span className="text-[11px] sm:text-xs text-zinc-400 sm:mr-1">
-              Synced {lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-            </span>
-          )}
-          <div className="grid grid-cols-2 sm:flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => loadTelemetry(true)}
-              disabled={refreshing}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-60 px-3.5 min-h-[42px] text-[13px] font-medium text-zinc-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-            >
-              <RefreshCw className={`w-4 h-4 ${refreshing ? "animate-spin" : ""}`} />
-              <span>{refreshing ? "Syncing..." : "Refresh"}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleExportCsv(filteredLogs)}
-              disabled={filteredLogs.length === 0}
-              className="inline-flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-45 px-3.5 sm:px-4 min-h-[42px] text-[13px] font-semibold text-zinc-950 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            >
-              <Download className="w-4 h-4" />
-              <span>Export ({filteredLogs.length})</span>
-            </button>
-          </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => loadTelemetry(true)}
+            disabled={refreshing}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-60 px-3 min-h-[38px] text-xs font-medium text-zinc-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            <span>{refreshing ? "Syncing..." : "Refresh"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleExportCsv(filteredLogs)}
+            disabled={filteredLogs.length === 0}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-45 px-3 min-h-[38px] text-xs font-medium text-zinc-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CSV</span>
+          </button>
         </div>
       </header>
 
-      {/* Summary Metrics Strip (1-tap jump buttons on all viewports) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-        <button
-          type="button"
-          onClick={() => setActiveSection("infrastructure")}
-          className={`text-left rounded-2xl border p-3.5 sm:p-4 space-y-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-            activeSection === "infrastructure"
-              ? "border-emerald-500/60 bg-emerald-500/10"
-              : "border-zinc-800 bg-[#0d0d11] hover:border-zinc-700"
-          }`}
+      {/* Clean Single-Row Section Tabs (sticky on mobile) */}
+      <nav
+        aria-label="Owner Admin Sections"
+        className="sticky top-0 z-20 md:static -mx-1 px-1 py-1.5 bg-zinc-950/95 md:bg-transparent backdrop-blur-md"
+      >
+        <div
+          role="tablist"
+          className="flex flex-nowrap md:flex-wrap overflow-x-auto no-scrollbar gap-1.5 rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-1.5 snap-x"
         >
-          <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Subsystems</span>
-            <HardDrive className="w-4 h-4 text-emerald-400 shrink-0" />
-          </div>
-          <p className="text-xl sm:text-2xl font-bold text-white">
-            {systemStatus ? `${readySubsystemsCount}/${subsystems.length}` : "—"}
-          </p>
-          <p className="text-[11px] sm:text-xs text-zinc-400">Core services health</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSection("users")}
-          className={`text-left rounded-2xl border p-3.5 sm:p-4 space-y-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-            activeSection === "users"
-              ? "border-sky-500/60 bg-sky-500/10"
-              : "border-zinc-800 bg-[#0d0d11] hover:border-zinc-700"
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Accounts</span>
-            <Users className="w-4 h-4 text-sky-400 shrink-0" />
-          </div>
-          <p className="text-xl sm:text-2xl font-bold text-white">
-            {activeUsersCount} <span className="text-xs sm:text-sm font-normal text-zinc-400">/ {users.length}</span>
-          </p>
-          <p className="text-[11px] sm:text-xs text-zinc-400">Provisioned members</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSection("git")}
-          className={`text-left rounded-2xl border p-3.5 sm:p-4 space-y-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-            activeSection === "git"
-              ? "border-indigo-500/60 bg-indigo-500/10"
-              : "border-zinc-800 bg-[#0d0d11] hover:border-zinc-700"
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Git Events</span>
-            <GitCommit className="w-4 h-4 text-indigo-400 shrink-0" />
-          </div>
-          <p className="text-xl sm:text-2xl font-bold text-white">{pushEvents.length}</p>
-          <p className="text-[11px] sm:text-xs text-zinc-400">Pushes &amp; pull requests</p>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSection("audit")}
-          className={`text-left rounded-2xl border p-3.5 sm:p-4 space-y-1 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-            activeSection === "audit"
-              ? "border-amber-500/60 bg-amber-500/10"
-              : "border-zinc-800 bg-[#0d0d11] hover:border-zinc-700"
-          }`}
-        >
-          <div className="flex items-center justify-between text-xs text-zinc-400">
-            <span>Audit Log</span>
-            <Activity className="w-4 h-4 text-amber-400 shrink-0" />
-          </div>
-          <p className="text-xl sm:text-2xl font-bold text-white">{logs.length}</p>
-          <p className="text-[11px] sm:text-xs text-zinc-400">Security trail</p>
-        </button>
-      </div>
-
-      {/* Section Tabs (sticky horizontal rail on mobile, wrap on desktop) + Search Filter */}
-      <div className="sticky top-0 z-20 md:static flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 sm:gap-3 rounded-2xl border border-zinc-800/90 bg-[#0d0d11]/95 backdrop-blur-md p-2.5 sm:p-3 shadow-lg shadow-black/40 md:shadow-none">
-        <div role="tablist" aria-label="Owner Admin Sections" className="flex flex-nowrap md:flex-wrap overflow-x-auto no-scrollbar gap-1.5 pb-0.5 md:pb-0 snap-x">
           {(
             [
-              ["org_invites", `Org & Invites (${invites.filter((i) => !i.revoked_at).length})`, Building2],
-              ["mail", `Mail${smtpConfigured ? " (On)" : ""}`, Mail],
-              ["governance", "Channels & Roles", Shield],
-              ["users", `Users (${filteredUsers.length})`, Users],
-              ["infrastructure", "System", HardDrive],
-              ["git", `Git (${filteredPushEvents.length})`, GitCommit],
-              ["audit", `Audit (${filteredLogs.length})`, Activity],
-              ["all", "All Sections", LayoutGrid],
+              ["org_invites", "Org & Invites", Building2, activeInvitesCount],
+              ["users", "Members", Users, users.length],
+              ["governance", "Channels & Roles", Shield, null],
+              ["mail", "Mail", Mail, null],
+              ["infrastructure", "System", HardDrive, systemStatus ? `${readySubsystemsCount}/${subsystems.length}` : null],
+              ["activity", "Audit & Git", Activity, logs.length + pushEvents.length],
             ] as const
-          ).map(([id, label, Icon]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={activeSection === id}
-              onClick={() => setActiveSection(id)}
-              className={`snap-start inline-flex items-center gap-1.5 rounded-xl px-3.5 min-h-[40px] whitespace-nowrap shrink-0 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-                activeSection === id
-                  ? "bg-white text-zinc-950 font-semibold shadow-sm"
-                  : "bg-zinc-900/70 md:bg-transparent text-zinc-300 hover:bg-zinc-800 hover:text-white"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>{label}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-2 w-full xl:w-auto">
-          <div className="relative min-w-0 flex-1 sm:flex-none">
-            <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              aria-label="Filter users, git pushes, and audit events"
-              placeholder="Filter users, repos, IP, actions..."
-              className="w-full sm:w-64 min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 pl-9 pr-8 py-2 text-base sm:text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
-            />
-            {searchQuery && (
+          ).map(([id, label, Icon, badge]) => {
+            const selected = activeSection === id;
+            return (
               <button
+                key={id}
                 type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Clear filter"
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-zinc-400 hover:text-white"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setActiveSection(id)}
+                className={`snap-start inline-flex items-center gap-1.5 rounded-xl px-3 min-h-[38px] whitespace-nowrap shrink-0 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                  selected
+                    ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                    : "text-zinc-300 hover:bg-zinc-800/80 hover:text-white"
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{label}</span>
+                {id === "mail" && smtpConfigured && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" title="SMTP Configured" />
+                )}
+                {badge !== null && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[10px] font-mono leading-none ${
+                      selected ? "bg-zinc-900/15 text-zinc-900" : "bg-zinc-800/90 text-zinc-400"
+                    }`}
+                  >
+                    {badge}
+                  </span>
+                )}
               </button>
-            )}
-          </div>
-          {(searchQuery || auditCategory !== "all") && (
-            <button
-              type="button"
-              onClick={() => {
-                setSearchQuery("");
-                setAuditCategory("all");
-              }}
-              className="rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 min-h-[40px] text-xs font-medium text-zinc-200 transition shrink-0"
-            >
-              Reset
-            </button>
-          )}
+            );
+          })}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSection === "all"}
+            onClick={() => setActiveSection("all")}
+            className={`hidden md:inline-flex items-center gap-1.5 rounded-xl px-3 min-h-[38px] whitespace-nowrap shrink-0 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+              activeSection === "all"
+                ? "bg-white text-zinc-950 font-semibold shadow-sm"
+                : "text-zinc-400 hover:bg-zinc-800/80 hover:text-white"
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+            <span>All</span>
+          </button>
         </div>
-      </div>
+      </nav>
 
       {err && (
         <div role="alert" className="rounded-2xl bg-red-500/12 border border-red-500/35 px-4 py-3 text-[13px] text-red-200 flex items-center justify-between gap-3">
@@ -891,270 +821,306 @@ export function OrgAdminPanel({
         </div>
       )}
 
-      {/* Organization Profile & Team Invites */}
+      {/* Organization & Team Invites */}
       {(activeSection === "all" || activeSection === "org_invites") && (
-        <section aria-label="Organization and Team Invites" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <Building2 className="w-5 h-5 text-indigo-400" />
-              <h2 className="text-xl font-bold tracking-tight text-white">
-                Organization Identity &amp; Team Invites
-              </h2>
+        <section aria-label="Organization and Team Invites" className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          {/* Organization Settings Card */}
+          <form
+            onSubmit={handleSaveOrganization}
+            className="xl:col-span-5 rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-5 sm:p-6 space-y-4 text-xs"
+          >
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-zinc-800/80">
+              <div className="flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-indigo-400" />
+                <h2 className="text-sm font-semibold text-white">Organization</h2>
+              </div>
+              <span className="rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-0.5 text-[11px] font-medium text-zinc-300">
+                {orgRegMode === "invite_only" ? "Invite-Only" : "Open Sign-Up"}
+              </span>
             </div>
-            {onOpenInviteModal && (
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-zinc-400">Name</label>
+                <input
+                  type="text"
+                  required
+                  value={orgName}
+                  onChange={(e) => setOrgName(e.target.value)}
+                  placeholder="aanandham.go"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-zinc-400">Slug</label>
+                <input
+                  type="text"
+                  value={orgSlug}
+                  onChange={(e) => setOrgSlug(e.target.value)}
+                  placeholder="aanandham-go"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-zinc-400">Default Server</label>
+                <select
+                  value={orgDefaultGroupId}
+                  onChange={(e) => setOrgDefaultGroupId(e.target.value)}
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
+                >
+                  <option value="">First active server</option>
+                  {groups.map((g) => (
+                    <option key={g.id} value={g.id}>{g.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-zinc-400">Sign-Up Policy</label>
+                <select
+                  value={orgRegMode}
+                  onChange={(e) => setOrgRegMode(e.target.value as "invite_only" | "open")}
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
+                >
+                  <option value="invite_only">Invite-Only (Recommended)</option>
+                  <option value="open">Open Self-Registration</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
               <button
                 type="button"
-                onClick={onOpenInviteModal}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/15 hover:bg-indigo-500/25 px-3.5 py-2 text-xs font-semibold text-indigo-100 transition"
+                onClick={() => setShowOrgDetails((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 hover:text-zinc-200 transition"
               >
-                <Link2 className="w-3.5 h-3.5" />
-                <span>Open Invite Wizard</span>
+                {showOrgDetails ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                <span>Branding &amp; details</span>
               </button>
-            )}
-          </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-            {/* Organization Settings Card */}
-            <form
-              onSubmit={handleSaveOrganization}
-              className="xl:col-span-5 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs"
+              {showOrgDetails && (
+                <div className="mt-3 pt-3 border-t border-zinc-800/70 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-medium text-zinc-400">Industry</label>
+                      <input
+                        type="text"
+                        value={orgIndustry}
+                        onChange={(e) => setOrgIndustry(e.target.value)}
+                        className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-[11px] font-medium text-zinc-400">Brand Accent</label>
+                      <div className="flex items-center gap-2.5 min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3">
+                        <input
+                          type="color"
+                          value={orgAccent}
+                          onChange={(e) => setOrgAccent(e.target.value)}
+                          className="w-6 h-6 rounded bg-transparent cursor-pointer shrink-0"
+                        />
+                        <span className="font-mono text-zinc-300">{orgAccent}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-medium text-zinc-400">Tagline</label>
+                    <input
+                      type="text"
+                      value={orgDesc}
+                      onChange={(e) => setOrgDesc(e.target.value)}
+                      placeholder="Short organization description..."
+                      className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingOrg}
+              className="w-full sm:w-auto px-5 min-h-[42px] rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 text-xs font-semibold text-zinc-950 transition"
             >
-              <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
-                <span className="text-sm font-semibold text-white">Organization Setup</span>
-                <span className="text-[11px] font-mono text-zinc-400">
-                  {orgRegMode === "invite_only" ? "Invite-Only" : "Open Sign-up"}
+              {savingOrg ? "Saving..." : organization ? "Save Organization" : "Create Organization"}
+            </button>
+          </form>
+
+          {/* Team Invites Card */}
+          <div className="xl:col-span-7 rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-5 sm:p-6 space-y-4 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-800/80">
+              <div className="flex items-center gap-2">
+                <Link2 className="w-4 h-4 text-sky-400" />
+                <h2 className="text-sm font-semibold text-white">Team Invites</h2>
+                <span className="rounded-full bg-zinc-900 border border-zinc-800 px-2 py-0.5 text-[10px] font-mono text-zinc-400">
+                  {activeInvitesCount} active
                 </span>
               </div>
+              {onOpenInviteModal && (
+                <button
+                  type="button"
+                  onClick={onOpenInviteModal}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 min-h-[34px] text-xs font-medium text-zinc-200 transition"
+                >
+                  <Link2 className="w-3.5 h-3.5 text-indigo-300" />
+                  <span>Invite Wizard</span>
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleCreateQuickInvites} className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 p-3.5 sm:p-4 space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Organization Name</label>
-                  <input
-                    type="text"
-                    required
-                    value={orgName}
-                    onChange={(e) => setOrgName(e.target.value)}
-                    placeholder="Aanandham Studio"
-                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Slug</label>
-                  <input
-                    type="text"
-                    value={orgSlug}
-                    onChange={(e) => setOrgSlug(e.target.value)}
-                    placeholder="aanandham-studio"
-                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Industry</label>
-                  <input
-                    type="text"
-                    value={orgIndustry}
-                    onChange={(e) => setOrgIndustry(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Default Server on Join</label>
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-zinc-400">Server</label>
                   <select
-                    value={orgDefaultGroupId}
-                    onChange={(e) => setOrgDefaultGroupId(e.target.value)}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
+                    value={inviteGroupId}
+                    onChange={(e) => setInviteGroupId(e.target.value)}
+                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
                   >
-                    <option value="">First active group</option>
                     {groups.map((g) => (
                       <option key={g.id} value={g.id}>{g.name}</option>
                     ))}
                   </select>
                 </div>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Registration Policy</label>
-                  <select
-                    value={orgRegMode}
-                    onChange={(e) => setOrgRegMode(e.target.value as "invite_only" | "open")}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-                  >
-                    <option value="invite_only">Invite-Only (Recommended)</option>
-                    <option value="open">Open Self-Registration</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">Brand Color</label>
-                  <div className="flex items-center gap-2">
-                    <input type="color" value={orgAccent} onChange={(e) => setOrgAccent(e.target.value)} className="w-9 h-8 rounded bg-transparent cursor-pointer" />
-                    <span className="font-mono text-zinc-400">{orgAccent}</span>
-                  </div>
-                </div>
-              </div>
-              <input
-                type="text"
-                value={orgDesc}
-                onChange={(e) => setOrgDesc(e.target.value)}
-                placeholder="Organization mission or tagline..."
-                className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-              />
-              <button
-                type="submit"
-                disabled={savingOrg}
-                className="w-full rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 py-2.5 text-xs font-semibold text-zinc-950 transition"
-              >
-                {savingOrg ? "Saving..." : organization ? "Update Organization Settings" : "Create Organization"}
-              </button>
-            </form>
-
-            {/* Quick Link & Email Invite Studio */}
-            <div className="xl:col-span-7 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-4 text-xs">
-              <div className="flex items-center justify-between border-b border-zinc-800 pb-2.5">
-                <span className="text-sm font-semibold text-white">Send Email Invites or Generate Copyable Links</span>
-                <span className="text-[11px] text-zinc-400">
-                  {smtpConfigured ? "SMTP Email Active" : "Copyable Links + Email App Drafts"}
-                </span>
-              </div>
-
-              <form onSubmit={handleCreateQuickInvites} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <select
-                    value={inviteGroupId}
-                    onChange={(e) => setInviteGroupId(e.target.value)}
-                    className="min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                  >
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>Server: {g.name}</option>
-                    ))}
-                  </select>
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-zinc-400">Role</label>
                   <select
                     value={inviteRoleId}
                     onChange={(e) => setInviteRoleId(e.target.value)}
-                    className="min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
                   >
                     {inviteGroupRoles
                       .slice()
                       .sort((a, b) => b.position - a.position)
                       .map((r) => (
-                        <option key={r.id} value={r.id}>Role: {r.name}</option>
+                        <option key={r.id} value={r.id}>{r.name}</option>
                       ))}
                   </select>
                 </div>
+              </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-zinc-400">Email (optional)</label>
                   <input
                     type="text"
                     value={inviteEmails}
                     onChange={(e) => setInviteEmails(e.target.value)}
-                    placeholder="Emails (leave empty for reusable copyable link)"
-                    className="min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                    placeholder="Blank for shareable link"
+                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
                   />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-medium text-zinc-400">Note (optional)</label>
                   <input
                     type="text"
                     value={inviteNote}
                     onChange={(e) => setInviteNote(e.target.value)}
-                    placeholder="Optional welcome message..."
-                    className="min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                    placeholder="Welcome message..."
+                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
                   />
                 </div>
-
-                <button
-                  type="submit"
-                  disabled={creatingInvite || !inviteGroupId}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 min-h-[42px] text-xs font-semibold text-white transition"
-                >
-                  {inviteEmails.trim() ? <Send className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
-                  <span>
-                    {creatingInvite
-                      ? "Creating..."
-                      : inviteEmails.trim()
-                        ? "Create & Send Email Invites"
-                        : "Generate & Copy Invite Link"}
-                  </span>
-                </button>
-              </form>
-
-              <div className="space-y-2 max-h-56 overflow-y-auto ow-scroll-gutter pt-1">
-                {invites.slice(0, 12).map((inv) => {
-                  const expired = Boolean(inv.expires_at && new Date(inv.expires_at).getTime() < Date.now());
-                  const inactive = Boolean(inv.revoked_at) || expired;
-                  return (
-                    <div
-                      key={inv.id}
-                      className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 ${
-                        inactive ? "border-zinc-800/50 bg-zinc-950/40 opacity-60" : "border-zinc-800 bg-zinc-950/90"
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono font-semibold text-indigo-300">{inv.code}</span>
-                          {inv.role_name && <RoleBadge compact roleName={inv.role_name} roleColor={inv.role_color} />}
-                          {inv.email && <span className="text-zinc-200">{inv.email}</span>}
-                          <span className="text-[11px] font-mono text-zinc-400">
-                            ({inv.use_count}/{inv.max_uses === 0 ? "∞" : inv.max_uses})
-                          </span>
-                        </div>
-                        <p className="font-mono text-[11px] text-zinc-500 truncate">{inv.invite_url}</p>
-                      </div>
-                      {!inactive && (
-                        <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto sm:justify-end shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleCopyRef(`inv:${inv.id}`, inv.invite_url)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 min-h-[36px] text-xs text-white"
-                          >
-                            {copiedId === `inv:${inv.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                            <span>{copiedId === `inv:${inv.id}` ? "Copied" : "Copy"}</span>
-                          </button>
-                          {inv.email && (
-                            <a
-                              href={`mailto:${encodeURIComponent(inv.email)}?subject=${encodeURIComponent(`Join ${orgName || "OpenWork"}`)}&body=${encodeURIComponent(`Accept your invite here:\n${inv.invite_url}\n\nCode: ${inv.code}`)}`}
-                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/35 bg-indigo-500/15 hover:bg-indigo-500/25 px-3 min-h-[36px] text-xs text-indigo-200"
-                            >
-                              <Mail className="w-3.5 h-3.5" /> Email
-                            </a>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => api.revokeInvite(inv.id).then(() => loadTelemetry(true)).catch(() => {})}
-                            className="rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 px-3 min-h-[36px] text-xs text-red-300"
-                          >
-                            Revoke
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-                {invites.length === 0 && (
-                  <p className="text-xs text-zinc-500 text-center py-4">No invite links generated yet.</p>
-                )}
               </div>
+
+              <button
+                type="submit"
+                disabled={creatingInvite || !inviteGroupId}
+                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 min-h-[40px] text-xs font-semibold text-white transition"
+              >
+                {inviteEmails.trim() ? <Send className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+                <span>
+                  {creatingInvite
+                    ? "Creating..."
+                    : inviteEmails.trim()
+                      ? "Create & Send Invite"
+                      : "Create & Copy Link"}
+                </span>
+              </button>
+            </form>
+
+            <div className="space-y-2 max-h-60 overflow-y-auto ow-scroll-gutter">
+              {invites.slice(0, 12).map((inv) => {
+                const expired = Boolean(inv.expires_at && new Date(inv.expires_at).getTime() < Date.now());
+                const inactive = Boolean(inv.revoked_at) || expired;
+                return (
+                  <div
+                    key={inv.id}
+                    className={`flex flex-wrap items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 transition ${
+                      inactive
+                        ? "border-zinc-800/40 bg-zinc-950/30 opacity-55"
+                        : "border-zinc-800/80 bg-zinc-950/60 hover:border-zinc-700"
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-semibold text-zinc-100">{inv.code}</span>
+                        {inv.role_name && <RoleBadge compact roleName={inv.role_name} roleColor={inv.role_color} />}
+                        <span className="text-[11px] text-zinc-400">
+                          {inv.use_count}{inv.max_uses > 0 ? `/${inv.max_uses}` : ""} used
+                        </span>
+                      </div>
+                      {inv.email && <p className="text-[11px] text-zinc-400 truncate">{inv.email}</p>}
+                    </div>
+                    {!inactive && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopyRef(`inv:${inv.id}`, inv.invite_url)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 min-h-[34px] text-xs font-medium text-white transition"
+                        >
+                          {copiedId === `inv:${inv.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-zinc-300" />}
+                          <span>{copiedId === `inv:${inv.id}` ? "Copied" : "Copy Link"}</span>
+                        </button>
+                        {inv.email && (
+                          <a
+                            href={`mailto:${encodeURIComponent(inv.email)}?subject=${encodeURIComponent(`Join ${orgName || "OpenWork"}`)}&body=${encodeURIComponent(`Accept your invite here:\n${inv.invite_url}\n\nCode: ${inv.code}`)}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 min-h-[34px] text-xs text-zinc-200 transition"
+                            title="Open in Mail app"
+                          >
+                            <Mail className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => api.revokeInvite(inv.id).then(() => loadTelemetry(true)).catch(() => {})}
+                          title="Revoke invite"
+                          aria-label={`Revoke invite ${inv.code}`}
+                          className="p-2 min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg text-zinc-400 hover:text-red-300 hover:bg-zinc-900 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+              {invites.length === 0 && (
+                <p className="text-xs text-zinc-500 text-center py-4">No active invites yet.</p>
+              )}
             </div>
           </div>
         </section>
       )}
 
-      {/* Discord-Style Channel & Role Studio */}
+      {/* Channels & Discord Roles */}
       {(activeSection === "all" || activeSection === "governance") && groups.length > 0 && (
         <section aria-label="Discord Channels and Roles Governance" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <Shield className="w-5 h-5 text-emerald-400" />
-              <h2 className="text-xl font-bold tracking-tight text-white">
-                Channels &amp; Discord Role Governance
-              </h2>
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2">
+              <Shield className="w-4 h-4 text-emerald-400" />
+              <h2 className="text-base font-semibold text-white">Channels &amp; Roles</h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={govGroupId}
                 onChange={(e) => setGovGroupId(e.target.value)}
-                className="rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-2 text-xs text-white"
+                className="min-h-[36px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 text-base sm:text-xs text-white"
               >
                 {groups.map((g) => (
                   <option key={g.id} value={g.id}>
-                    Server: {g.name} ({g.visibility})
+                    {g.name} ({g.visibility})
                   </option>
                 ))}
               </select>
@@ -1162,112 +1128,125 @@ export function OrgAdminPanel({
                 <button
                   type="button"
                   onClick={() => onOpenRolesTab(govGroupId)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-200 transition"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 min-h-[36px] text-xs font-medium text-zinc-200 transition"
                 >
                   <Shield className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Full Discord Permission Matrix</span>
+                  <span>Permission Matrix</span>
                 </button>
               )}
             </div>
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-            {/* Create Channel with Role Permissions */}
-            <div className="xl:col-span-6 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs">
-              <h3 className="text-sm font-semibold text-white">Create Text / Voice / Git Channel</h3>
-              <form onSubmit={handleCreateGovChannel} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    required
-                    value={chName}
-                    onChange={(e) => setChName(e.target.value)}
-                    placeholder={chKind === "voice" ? "Standup Lounge" : "release-ops"}
-                    className="sm:col-span-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-                  />
-                  <select
-                    value={chKind}
-                    onChange={(e) => setChKind(e.target.value as "text" | "voice" | "git_feed")}
-                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-                  >
-                    <option value="text">Text (#)</option>
-                    <option value="voice">Voice &amp; Video</option>
-                    <option value="git_feed">Git Webhook Feed</option>
-                  </select>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <input
-                    type="text"
-                    value={chTopic}
-                    onChange={(e) => setChTopic(e.target.value)}
-                    placeholder="Channel topic or description..."
-                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-                  />
-                  <select
-                    value={chVis}
-                    onChange={(e) => setChVis(e.target.value as "open" | "private")}
-                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-                  >
-                    <option value="open">Open to Server</option>
-                    <option value="private">Private (Specific Roles / Members)</option>
-                  </select>
-                </div>
-
-                {chVis === "private" && (
-                  <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950/70 p-3">
-                    <p className="text-[11px] font-medium text-amber-300">Allowed Discord Roles</p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {govRoles.map((r) => {
-                        const sel = chRoleIds.includes(r.id);
-                        return (
-                          <button
-                            key={r.id}
-                            type="button"
-                            onClick={() => setChRoleIds((prev) => (sel ? prev.filter((x) => x !== r.id) : [...prev, r.id]))}
-                            style={sel ? { borderColor: r.color, backgroundColor: `${r.color}25` } : undefined}
-                            className={`rounded-full border px-2.5 py-0.5 text-[11px] ${sel ? "text-white font-semibold" : "border-zinc-800 text-zinc-400"}`}
-                          >
-                            {r.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <p className="text-[11px] font-medium text-zinc-400 pt-1">Allowed Individual Members</p>
-                    <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
-                      {users.filter((u) => u.is_active).map((u) => {
-                        const sel = chMemberIds.includes(u.id);
-                        return (
-                          <button
-                            key={u.id}
-                            type="button"
-                            onClick={() => setChMemberIds((prev) => (sel ? prev.filter((x) => x !== u.id) : [...prev, u.id]))}
-                            className={`rounded-full border px-2 py-0.5 text-[11px] ${sel ? "border-indigo-400 bg-indigo-500/20 text-white" : "border-zinc-800 text-zinc-400"}`}
-                          >
-                            @{u.username}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+            {/* Channels Card */}
+            <div className="xl:col-span-6 rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-5 space-y-3.5 text-xs">
+              <div className="flex items-center justify-between pb-2.5 border-b border-zinc-800/80">
+                <span className="text-sm font-semibold text-white">Channels ({govChannels.length})</span>
                 <button
-                  type="submit"
-                  disabled={creatingChannel}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-zinc-950 transition"
+                  type="button"
+                  onClick={() => setShowCreateChannelForm((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 min-h-[32px] text-xs font-medium text-zinc-100 transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>{creatingChannel ? "Creating..." : "Create Channel"}</span>
+                  <span>{showCreateChannelForm ? "Close" : "New Channel"}</span>
                 </button>
-              </form>
+              </div>
 
-              <div className="space-y-1.5 max-h-44 overflow-y-auto ow-scroll-gutter pt-2 border-t border-zinc-800/80">
+              {showCreateChannelForm && (
+                <form onSubmit={handleCreateGovChannel} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={chName}
+                      onChange={(e) => setChName(e.target.value)}
+                      placeholder={chKind === "voice" ? "Standup Lounge" : "release-ops"}
+                      className="sm:col-span-2 min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                    />
+                    <select
+                      value={chKind}
+                      onChange={(e) => setChKind(e.target.value as "text" | "voice" | "git_feed")}
+                      className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                    >
+                      <option value="text">Text (#)</option>
+                      <option value="voice">Voice &amp; Video</option>
+                      <option value="git_feed">Git Feed</option>
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={chTopic}
+                      onChange={(e) => setChTopic(e.target.value)}
+                      placeholder="Topic (optional)"
+                      className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                    />
+                    <select
+                      value={chVis}
+                      onChange={(e) => setChVis(e.target.value as "open" | "private")}
+                      className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                    >
+                      <option value="open">Open to Server</option>
+                      <option value="private">Private (Roles / Members)</option>
+                    </select>
+                  </div>
+
+                  {chVis === "private" && (
+                    <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950 p-3">
+                      <p className="text-[11px] font-medium text-amber-300">Allowed Roles</p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {govRoles.map((r) => {
+                          const sel = chRoleIds.includes(r.id);
+                          return (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => setChRoleIds((prev) => (sel ? prev.filter((x) => x !== r.id) : [...prev, r.id]))}
+                              style={sel ? { borderColor: r.color, backgroundColor: `${r.color}25` } : undefined}
+                              className={`rounded-full border px-2.5 py-0.5 text-[11px] ${sel ? "text-white font-semibold" : "border-zinc-800 text-zinc-400"}`}
+                            >
+                              {r.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] font-medium text-zinc-400 pt-1">Allowed Members</p>
+                      <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
+                        {users.filter((u) => u.is_active).map((u) => {
+                          const sel = chMemberIds.includes(u.id);
+                          return (
+                            <button
+                              key={u.id}
+                              type="button"
+                              onClick={() => setChMemberIds((prev) => (sel ? prev.filter((x) => x !== u.id) : [...prev, u.id]))}
+                              className={`rounded-full border px-2 py-0.5 text-[11px] ${sel ? "border-indigo-400 bg-indigo-500/20 text-white" : "border-zinc-800 text-zinc-400"}`}
+                            >
+                              @{u.username}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={creatingChannel}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 min-h-[38px] text-xs font-semibold text-zinc-950 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{creatingChannel ? "Creating..." : "Create Channel"}</span>
+                  </button>
+                </form>
+              )}
+
+              <div className="space-y-1.5 max-h-64 overflow-y-auto ow-scroll-gutter">
                 {govChannels.map((c) => (
-                  <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-1.5">
+                  <div key={c.id} className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800/70 bg-zinc-950/60 px-3 py-2">
                     <span className="inline-flex items-center gap-2 text-zinc-200 truncate">
-                      {c.kind === "voice" ? <Volume2 className="w-3.5 h-3.5 text-emerald-400" /> : <Hash className="w-3.5 h-3.5 text-indigo-400" />}
+                      {c.kind === "voice" ? <Volume2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> : <Hash className="w-3.5 h-3.5 text-indigo-400 shrink-0" />}
                       <span className="font-medium truncate">{c.name}</span>
-                      {c.visibility === "private" ? <Lock className="w-3 h-3 text-amber-400" /> : <Globe className="w-3 h-3 text-zinc-500" />}
+                      {c.visibility === "private" ? <Lock className="w-3 h-3 text-amber-400 shrink-0" /> : <Globe className="w-3 h-3 text-zinc-500 shrink-0" />}
                       {(c.allowed_role_ids?.length || 0) > 0 && (
                         <span className="text-[10px] text-amber-200 bg-amber-500/15 rounded px-1.5 py-0.5">
                           {c.allowed_role_ids?.length} role(s)
@@ -1277,64 +1256,80 @@ export function OrgAdminPanel({
                     <button
                       type="button"
                       onClick={() => void handleDeleteGovChannel(c.id, c.name)}
-                      className="text-zinc-500 hover:text-red-300 p-1"
+                      className="text-zinc-500 hover:text-red-300 p-1.5 rounded-lg"
                       title="Delete channel"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 ))}
+                {govChannels.length === 0 && (
+                  <p className="text-xs text-zinc-500 py-4 text-center">No channels in this server yet.</p>
+                )}
               </div>
             </div>
 
-            {/* Quick Discord Role Builder */}
-            <div className="xl:col-span-6 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs">
-              <h3 className="text-sm font-semibold text-white">Create Discord-Style Role</h3>
-              <form onSubmit={handleQuickCreateRole} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <input
-                    type="text"
-                    required
-                    value={quickRoleName}
-                    onChange={(e) => setQuickRoleName(e.target.value)}
-                    placeholder="Role name (e.g. Moderator, QA Lead)"
-                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-                  />
-                  <select
-                    value={quickRolePreset}
-                    onChange={(e) => setQuickRolePreset(e.target.value as keyof typeof OWNER_ROLE_PRESETS)}
-                    className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-                  >
-                    <option value="admin">Group Admin (Full Access)</option>
-                    <option value="lead">Lead (Manage Channels &amp; Users)</option>
-                    <option value="builder">Builder (Docs, Tasks, Git, Voice)</option>
-                    <option value="contributor">Contributor (Chat, Docs, Media)</option>
-                    <option value="viewer">Viewer (Read Only)</option>
-                  </select>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="text-zinc-400">Role Color:</span>
-                    <input type="color" value={quickRoleColor} onChange={(e) => setQuickRoleColor(e.target.value)} className="w-8 h-7 rounded bg-transparent cursor-pointer" />
-                    <span className="font-mono text-zinc-400">{quickRoleColor}</span>
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={creatingRole}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-zinc-950 transition"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>{creatingRole ? "Creating..." : "Create Role"}</span>
-                  </button>
-                </div>
-              </form>
+            {/* Roles Card */}
+            <div className="xl:col-span-6 rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-5 space-y-3.5 text-xs">
+              <div className="flex items-center justify-between pb-2.5 border-b border-zinc-800/80">
+                <span className="text-sm font-semibold text-white">Roles ({govRoles.length})</span>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateRoleForm((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 min-h-[32px] text-xs font-medium text-zinc-100 transition"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{showCreateRoleForm ? "Close" : "New Role"}</span>
+                </button>
+              </div>
 
-              <div className="flex flex-wrap gap-2 pt-2 border-t border-zinc-800/80">
+              {showCreateRoleForm && (
+                <form onSubmit={handleQuickCreateRole} className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      value={quickRoleName}
+                      onChange={(e) => setQuickRoleName(e.target.value)}
+                      placeholder="Role name (e.g. QA Lead)"
+                      className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                    />
+                    <select
+                      value={quickRolePreset}
+                      onChange={(e) => setQuickRolePreset(e.target.value as keyof typeof OWNER_ROLE_PRESETS)}
+                      className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                    >
+                      <option value="admin">Group Admin</option>
+                      <option value="lead">Lead (Manage Channels &amp; Users)</option>
+                      <option value="builder">Builder (Docs, Tasks, Git, Voice)</option>
+                      <option value="contributor">Contributor (Chat, Docs, Media)</option>
+                      <option value="viewer">Viewer (Read Only)</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <span className="text-zinc-400">Color</span>
+                      <input type="color" value={quickRoleColor} onChange={(e) => setQuickRoleColor(e.target.value)} className="w-7 h-7 rounded bg-transparent cursor-pointer" />
+                      <span className="font-mono text-zinc-400">{quickRoleColor}</span>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={creatingRole}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 min-h-[38px] text-xs font-semibold text-zinc-950 transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{creatingRole ? "Creating..." : "Create Role"}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="flex flex-wrap gap-2">
                 {govRoles.map((r) => (
                   <div
                     key={r.id}
-                    style={{ borderColor: `${r.color}55`, backgroundColor: `${r.color}18` }}
-                    className="inline-flex items-center gap-2 rounded-xl border px-3 py-1.5"
+                    style={{ borderColor: `${r.color}55`, backgroundColor: `${r.color}14` }}
+                    className="inline-flex items-center gap-2 rounded-xl border px-3 py-2"
                   >
                     <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: r.color }} />
                     <span className="font-medium text-white">{r.name}</span>
@@ -1347,312 +1342,307 @@ export function OrgAdminPanel({
         </section>
       )}
 
-      {/* Mail Service (SMTP), Email Check & Password Reset Delivery */}
+      {/* Mail Service */}
       {(activeSection === "all" || activeSection === "mail") && (
-        <section aria-label="Mail Service and Forgot Password SMTP" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <Mail className="w-5 h-5 text-sky-400" />
-              <h2 className="text-xl font-bold tracking-tight text-white">
-                Mail Service (SMTP, Verification &amp; Forgot Password)
-              </h2>
+        <section aria-label="Mail Service and Forgot Password SMTP" className="rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-5 sm:p-6 space-y-5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-800/80">
+            <div className="flex items-center gap-2">
+              <Mail className="w-4 h-4 text-sky-400" />
+              <h2 className="text-sm font-semibold text-white">Mail Service (SMTP)</h2>
+              <span
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                  smtpConfigured
+                    ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-400"
+                }`}
+              >
+                <span className={`w-1.5 h-1.5 rounded-full ${smtpConfigured ? "bg-emerald-400" : "bg-zinc-500"}`} />
+                {smtpConfigured ? `Active (${mailSource})` : "Not Configured"}
+              </span>
             </div>
-            <span
-              className={`rounded-full border px-3 py-1 text-xs font-semibold ${
-                smtpConfigured
-                  ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-300"
-                  : "border-amber-500/35 bg-amber-500/12 text-amber-200"
-              }`}
-            >
-              {smtpConfigured ? `Active (${mailSource})` : "Not Configured Yet"}
-            </span>
+
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                ["Gmail", "smtp.gmail.com", "587"],
+                ["AWS SES", "email-smtp.ap-south-1.amazonaws.com", "587"],
+                ["Brevo", "smtp-relay.brevo.com", "587"],
+                ["Resend", "smtp.resend.com", "587"],
+              ].map(([lbl, h, p]) => (
+                <button
+                  key={lbl}
+                  type="button"
+                  onClick={() => {
+                    setMailHost(h);
+                    setMailPort(p);
+                  }}
+                  className="rounded-lg border border-zinc-800 bg-zinc-950 hover:bg-zinc-800 px-2.5 min-h-[30px] text-[11px] font-medium text-zinc-300 transition"
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
-            <form onSubmit={handleSaveMailSettings} className="xl:col-span-8 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
-                <span className="text-sm font-semibold text-white">Quick Provider Presets</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    ["Gmail App Password", "smtp.gmail.com", "587"],
-                    ["AWS SES (Mumbai)", "email-smtp.ap-south-1.amazonaws.com", "587"],
-                    ["Brevo SMTP", "smtp-relay.brevo.com", "587"],
-                    ["Resend SMTP", "smtp.resend.com", "587"],
-                  ].map(([lbl, h, p]) => (
-                    <button
-                      key={lbl}
-                      type="button"
-                      onClick={() => {
-                        setMailHost(h);
-                        setMailPort(p);
-                      }}
-                      className="rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-[11px] text-zinc-200"
-                    >
-                      {lbl}
-                    </button>
-                  ))}
-                </div>
+          <form onSubmit={handleSaveMailSettings} className="space-y-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3.5">
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-[11px] font-medium text-zinc-400">SMTP Host</label>
+                <input
+                  type="text"
+                  required
+                  value={mailHost}
+                  onChange={(e) => setMailHost(e.target.value)}
+                  placeholder="smtp.gmail.com"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                />
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] text-zinc-400 mb-1">SMTP Host</label>
-                  <input
-                    type="text"
-                    required
-                    value={mailHost}
-                    onChange={(e) => setMailHost(e.target.value)}
-                    placeholder="smtp.gmail.com"
-                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">SMTP Port</label>
-                  <input
-                    type="text"
-                    required
-                    value={mailPort}
-                    onChange={(e) => setMailPort(e.target.value)}
-                    placeholder="587"
-                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                  />
-                </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-zinc-400">Port</label>
+                <input
+                  type="text"
+                  required
+                  value={mailPort}
+                  onChange={(e) => setMailPort(e.target.value)}
+                  placeholder="587"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                />
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">SMTP Username</label>
-                  <input
-                    type="text"
-                    value={mailUser}
-                    onChange={(e) => setMailUser(e.target.value)}
-                    placeholder="amant.shekar@gmail.com or SES SMTP user"
-                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">
-                    SMTP Password / App Password {mailHasPass ? "(encrypted & saved)" : ""}
-                  </label>
-                  <input
-                    type="password"
-                    value={mailPass}
-                    onChange={(e) => setMailPass(e.target.value)}
-                    placeholder={mailHasPass ? "Leave blank to keep saved password" : "App Password or SMTP secret"}
-                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                  />
-                </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-zinc-400">From Header</label>
+                <input
+                  type="text"
+                  required
+                  value={mailFrom}
+                  onChange={(e) => setMailFrom(e.target.value)}
+                  placeholder="aanandham.go <amant.shekar@gmail.com>"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                />
               </div>
+            </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                <div>
-                  <label className="block text-[11px] text-zinc-400 mb-1">From Email Header</label>
-                  <input
-                    type="text"
-                    required
-                    value={mailFrom}
-                    onChange={(e) => setMailFrom(e.target.value)}
-                    placeholder="aanandham.go <amant.shekar@gmail.com>"
-                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                  />
-                </div>
-                <label className="flex items-center gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 min-h-[42px] py-2 cursor-pointer mt-1 sm:mt-5">
-                  <input
-                    type="checkbox"
-                    checked={requireVerify}
-                    onChange={(e) => setRequireVerify(e.target.checked)}
-                    className="accent-indigo-500 w-4 h-4"
-                  />
-                  <span className="text-zinc-200">Prompt new users to verify inbox OTP</span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-zinc-400">SMTP Username</label>
+                <input
+                  type="text"
+                  value={mailUser}
+                  onChange={(e) => setMailUser(e.target.value)}
+                  placeholder="amant.shekar@gmail.com or SES SMTP user"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-zinc-400">
+                  SMTP Password {mailHasPass ? "(saved encrypted)" : ""}
                 </label>
+                <input
+                  type="password"
+                  value={mailPass}
+                  onChange={(e) => setMailPass(e.target.value)}
+                  placeholder={mailHasPass ? "Leave blank to keep saved password" : "App Password or SMTP secret"}
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+                />
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2.5 text-zinc-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={requireVerify}
+                  onChange={(e) => setRequireVerify(e.target.checked)}
+                  className="accent-indigo-500 w-4 h-4 rounded"
+                />
+                <span>Prompt unverified users to confirm email OTP</span>
+              </label>
 
               <button
                 type="submit"
                 disabled={savingMail}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 min-h-[42px] text-xs font-semibold text-zinc-950 transition"
+                className="w-full sm:w-auto px-5 min-h-[40px] rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 text-xs font-semibold text-zinc-950 transition"
               >
-                <span>{savingMail ? "Saving Encrypted Config..." : "Save Mail Settings"}</span>
+                {savingMail ? "Saving..." : "Save Mail Settings"}
               </button>
-            </form>
+            </div>
+          </form>
 
-            <form onSubmit={handleSendTestMail} className="xl:col-span-4 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-5 space-y-3.5 text-xs flex flex-col justify-between">
-              <div className="space-y-2.5">
-                <h3 className="text-sm font-semibold text-white">Test Email Delivery &amp; MX Check</h3>
-                <p className="text-zinc-400 leading-relaxed">
-                  Verifies recipient domain MX records and sends a live test email to confirm Forgot Password &amp; Invites work end-to-end.
-                </p>
-                <input
-                  type="email"
-                  value={testMailTo}
-                  onChange={(e) => setTestMailTo(e.target.value)}
-                  placeholder="amant.shekar@gmail.com"
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-white"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={testingMail || !smtpConfigured}
-                className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 py-2.5 text-xs font-semibold text-white transition"
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>{testingMail ? "Sending Test..." : "Send Test Email"}</span>
-              </button>
-            </form>
-          </div>
+          <form onSubmit={handleSendTestMail} className="pt-4 border-t border-zinc-800/80 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <input
+              type="email"
+              value={testMailTo}
+              onChange={(e) => setTestMailTo(e.target.value)}
+              placeholder="Send a live test email (e.g. amant.shekar@gmail.com)"
+              className="flex-1 min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
+            />
+            <button
+              type="submit"
+              disabled={testingMail || !smtpConfigured}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 px-4 min-h-[40px] text-xs font-semibold text-white transition shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>{testingMail ? "Sending..." : "Send Test"}</span>
+            </button>
+          </form>
         </section>
       )}
 
-      {/* Infrastructure & Encrypted Backup Readiness */}
+      {/* System Health */}
       {(activeSection === "all" || activeSection === "infrastructure") && systemStatus && (
-        <section aria-label="System Readiness and Encrypted Backups" className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <HardDrive className="w-5 h-5 text-emerald-400 shrink-0" />
-              <h2 className="text-lg sm:text-xl font-bold tracking-tight text-white">
-                System Readiness &amp; Encrypted Backups
-              </h2>
+        <section aria-label="System Readiness and Encrypted Backups" className="rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-zinc-800/80">
+            <div className="flex items-center gap-2">
+              <HardDrive className="w-4 h-4 text-emerald-400 shrink-0" />
+              <h2 className="text-sm font-semibold text-white">System Readiness</h2>
+              <span className="text-xs text-zinc-400 font-mono">
+                {readySubsystemsCount}/{subsystems.length} ready
+              </span>
             </div>
-            <span className="font-mono text-[11px] sm:text-xs text-zinc-300 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1">
-              CLI: ops/backup/backup_restic.sh
+            <span className="font-mono text-[11px] text-zinc-500">
+              ops/backup/backup_restic.sh
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {subsystems.map(([label, ok]) => (
               <div
                 key={label}
-                className={`rounded-2xl border p-4 flex items-center justify-between gap-3 transition ${
-                  ok
-                    ? "border-zinc-800 bg-[#0d0d11]"
-                    : "border-amber-500/35 bg-amber-500/[0.06]"
-                }`}
+                className="rounded-xl border border-zinc-800/80 bg-zinc-950/60 px-3.5 py-3 flex items-center justify-between gap-3"
               >
-                <div className="space-y-1">
-                  <p className="text-sm font-semibold text-white">{label}</p>
-                  <p className={`text-xs font-medium ${ok ? "text-emerald-300" : "text-amber-300"}`}>
-                    {ok ? "Ready / Configured" : "Offline / Env Unset"}
-                  </p>
-                </div>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold shrink-0 ${
-                    ok
-                      ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-300"
-                      : "border-amber-500/40 bg-amber-500/15 text-amber-200"
-                  }`}
-                >
-                  {ok ? <CheckCircle2 className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-                  {ok ? "Healthy" : "Attention"}
+                <span className="text-xs font-medium text-zinc-200">{label}</span>
+                <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${ok ? "text-emerald-300" : "text-zinc-400"}`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${ok ? "bg-emerald-400" : "bg-zinc-600"}`} />
+                  {ok ? "Ready" : "Unset"}
                 </span>
               </div>
             ))}
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4 text-[13px] text-zinc-300">
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-2 border-t border-zinc-800/80 text-xs text-zinc-300">
             <div>
-              <p className="text-xs text-zinc-400">Active Users</p>
-              <p className="text-lg font-bold text-white mt-0.5">{systemStatus.metrics.active_users}</p>
+              <p className="text-[11px] text-zinc-500">Active Users</p>
+              <p className="text-base font-semibold text-white mt-0.5">{systemStatus.metrics.active_users}</p>
             </div>
             <div>
-              <p className="text-xs text-zinc-400">Work Groups</p>
-              <p className="text-lg font-bold text-white mt-0.5">{systemStatus.metrics.work_groups}</p>
+              <p className="text-[11px] text-zinc-500">Work Groups</p>
+              <p className="text-base font-semibold text-white mt-0.5">{systemStatus.metrics.work_groups}</p>
             </div>
             <div>
-              <p className="text-xs text-zinc-400">Active Assets</p>
-              <p className="text-lg font-bold text-white mt-0.5">{systemStatus.metrics.active_assets}</p>
+              <p className="text-[11px] text-zinc-500">Active Assets</p>
+              <p className="text-base font-semibold text-white mt-0.5">{systemStatus.metrics.active_assets}</p>
             </div>
             <div>
-              <p className="text-xs text-zinc-400">Guest Links</p>
-              <p className="text-lg font-bold text-white mt-0.5">{systemStatus.metrics.guest_shares}</p>
+              <p className="text-[11px] text-zinc-500">Guest Links</p>
+              <p className="text-base font-semibold text-white mt-0.5">{systemStatus.metrics.guest_shares}</p>
             </div>
             <div>
-              <p className="text-xs text-zinc-400">Enabled Automations</p>
-              <p className="text-lg font-bold text-white mt-0.5">{systemStatus.metrics.automation_rules}</p>
+              <p className="text-[11px] text-zinc-500">Automations</p>
+              <p className="text-base font-semibold text-white mt-0.5">{systemStatus.metrics.automation_rules}</p>
             </div>
           </div>
         </section>
       )}
 
-      {/* User Provisioning */}
+      {/* Company Members & Provisioning */}
       {(activeSection === "all" || activeSection === "users") && (
         <section aria-label="Company Users and Provisioning" className="space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <UserPlus className="w-5 h-5 text-sky-400" />
-              <h2 className="text-xl font-bold tracking-tight text-white">
-                Company Users &amp; Provisioning ({filteredUsers.length})
-              </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Users className="w-4 h-4 text-sky-400" />
+              <h2 className="text-base font-semibold text-white">Members ({filteredUsers.length})</h2>
+            </div>
+
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-56">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter members..."
+                  className="w-full min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 pl-8 pr-3 text-base sm:text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddUserForm((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 px-3.5 min-h-[38px] text-xs font-semibold text-zinc-950 transition shrink-0"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{showAddUserForm ? "Close" : "Add Member"}</span>
+              </button>
             </div>
           </div>
 
-          <form
-            onSubmit={handleCreateUser}
-            className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3.5 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4 items-end"
-          >
-            <div className="space-y-1.5">
-              <label htmlFor="admin-user-email" className="block text-xs font-medium text-zinc-300">
-                Work Email
-              </label>
-              <input
-                id="admin-user-email"
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="teammate@company.com"
-                className="w-full min-h-[42px] rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-base sm:text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="admin-user-username" className="block text-xs font-medium text-zinc-300">
-                Username Handle
-              </label>
-              <input
-                id="admin-user-username"
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="alex.chen"
-                className="w-full min-h-[42px] rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-base sm:text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="admin-user-display" className="block text-xs font-medium text-zinc-300">
-                Display Name
-              </label>
-              <input
-                id="admin-user-display"
-                type="text"
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="Alex Chen"
-                className="w-full min-h-[42px] rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-base sm:text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label htmlFor="admin-user-pass" className="block text-xs font-medium text-zinc-300">
-                Temporary Password
-              </label>
-              <input
-                id="admin-user-pass"
-                type="password"
-                required
-                minLength={8}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="8+ characters"
-                className="w-full min-h-[42px] rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-base sm:text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={creatingUser}
-              className="rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-55 px-4 py-2.5 min-h-[42px] text-[13px] font-semibold text-zinc-950 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          {showAddUserForm && (
+            <form
+              onSubmit={handleCreateUser}
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3.5 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-4 items-end"
             >
-              {creatingUser ? "Provisioning..." : "Create Account"}
-            </button>
-          </form>
+              <div className="space-y-1.5">
+                <label htmlFor="admin-user-email" className="block text-[11px] font-medium text-zinc-400">
+                  Work Email
+                </label>
+                <input
+                  id="admin-user-email"
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="teammate@company.com"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="admin-user-username" className="block text-[11px] font-medium text-zinc-400">
+                  Username
+                </label>
+                <input
+                  id="admin-user-username"
+                  type="text"
+                  required
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="alex.chen"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="admin-user-display" className="block text-[11px] font-medium text-zinc-400">
+                  Display Name
+                </label>
+                <input
+                  id="admin-user-display"
+                  type="text"
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="Alex Chen"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="admin-user-pass" className="block text-[11px] font-medium text-zinc-400">
+                  Temporary Password
+                </label>
+                <input
+                  id="admin-user-pass"
+                  type="password"
+                  required
+                  minLength={8}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="8+ characters"
+                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={creatingUser}
+                className="rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-55 px-4 min-h-[40px] text-xs font-semibold text-white transition"
+              >
+                {creatingUser ? "Creating..." : "Create Account"}
+              </button>
+            </form>
+          )}
 
           {/* Mobile Touch Cards for Users */}
           <div className="md:hidden space-y-3">
@@ -1925,109 +1915,139 @@ export function OrgAdminPanel({
         </section>
       )}
 
-      {/* Global Owner Git Push Audit */}
-      {(activeSection === "all" || activeSection === "git") && (
-        <section aria-label="Organization Git Push and PR Visibility" className="space-y-3.5">
-          <div className="flex items-center gap-2.5">
-            <GitCommit className="w-5 h-5 text-indigo-400" />
-            <h2 className="text-xl font-bold tracking-tight text-white">
-              Organization Git Push &amp; PR Visibility ({filteredPushEvents.length})
-            </h2>
+      {/* Activity: Security Audit & Git Push Events */}
+      {(activeSection === "all" || activeSection === "activity") && (
+        <section aria-label="Security Audit and Git Push Activity" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Activity className="w-4 h-4 text-amber-400" />
+              <h2 className="text-base font-semibold text-white">Activity &amp; Audit</h2>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+              <div className="inline-flex rounded-xl border border-zinc-800 bg-[#0d0d11] p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setActivityTab("audit")}
+                  className={`rounded-lg px-3 py-1 font-medium transition ${
+                    activityTab === "audit" ? "bg-white text-zinc-950 font-semibold" : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  Security Audit ({filteredLogs.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActivityTab("git")}
+                  className={`rounded-lg px-3 py-1 font-medium transition ${
+                    activityTab === "git" ? "bg-white text-zinc-950 font-semibold" : "text-zinc-300 hover:text-white"
+                  }`}
+                >
+                  Git Events ({filteredPushEvents.length})
+                </button>
+              </div>
+
+              <div className="relative flex-1 sm:w-52">
+                <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Filter logs, IP, repos..."
+                  className="w-full min-h-[36px] rounded-xl border border-zinc-800 bg-zinc-950 pl-8 pr-3 text-base sm:text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+                />
+              </div>
+            </div>
           </div>
 
-          {/* Mobile Touch Cards for Git Push Events */}
-          <div className="md:hidden space-y-2.5">
-            {filteredPushEvents.map((ev) => (
-              <div key={ev.id} className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-3.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-xs text-sky-300 truncate">
-                    {ev.repo_name}/{ev.branch}
-                  </span>
-                  <span className="inline-flex rounded-full border border-indigo-500/35 bg-indigo-500/12 px-2.5 py-0.5 font-mono text-[10px] text-indigo-200 shrink-0">
-                    {ev.event_type}
-                  </span>
+          {(activeSection === "all" || activityTab === "git") && (
+            <div className="space-y-3">
+              {activeSection === "all" && (
+                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-300">
+                  <GitCommit className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Git Push &amp; PR Events ({filteredPushEvents.length})</span>
                 </div>
-                <p className="text-xs text-zinc-200">
-                  {ev.pr_title
-                    ? `PR #${ev.pr_number}: ${ev.pr_title}`
-                    : `${ev.commit_count} commit(s) (${ev.after_sha.slice(0, 7)})`}
-                </p>
-                <div className="flex items-center justify-between text-[11px] text-zinc-400">
-                  <span className="font-medium text-zinc-300">@{ev.actor_username}</span>
-                  <span>{new Date(ev.created_at).toLocaleString()}</span>
-                </div>
-              </div>
-            ))}
-            {filteredPushEvents.length === 0 && (
-              <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-6 text-center text-sm text-zinc-400">
-                {pushEvents.length === 0
-                  ? "No Git pushes or pull requests recorded yet."
-                  : `No Git events match "${searchQuery}".`}
-              </div>
-            )}
-          </div>
+              )}
 
-          {/* Desktop Table for Git Push Events */}
-          <div className="hidden md:block rounded-2xl border border-zinc-800 bg-[#0d0d11] overflow-x-auto ow-scroll-gutter">
-            <table className="w-full text-left text-[13px] min-w-[700px]">
-              <thead className="bg-zinc-900/90 text-zinc-300 border-b border-zinc-800">
-                <tr>
-                  <th scope="col" className="px-4 py-3 font-semibold">Timestamp</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Actor</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Repository / Branch</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Event</th>
-                  <th scope="col" className="px-4 py-3 font-semibold">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-800/80">
+              {/* Mobile Touch Cards for Git Push Events */}
+              <div className="md:hidden space-y-2.5">
                 {filteredPushEvents.map((ev) => (
-                  <tr key={ev.id} className="hover:bg-zinc-900/45 transition-colors">
-                    <td className="px-4 py-3 text-xs text-zinc-400 whitespace-nowrap" title={ev.created_at}>
-                      {new Date(ev.created_at).toLocaleString()}
-                    </td>
-                    <td className="px-4 py-3 font-medium text-white">@{ev.actor_username}</td>
-                    <td className="px-4 py-3 font-mono text-xs text-sky-300">
-                      {ev.repo_name}/{ev.branch}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-flex rounded-full border border-indigo-500/35 bg-indigo-500/12 px-2.5 py-0.5 font-mono text-[11px] text-indigo-200">
+                  <div key={ev.id} className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-3.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs text-sky-300 truncate">
+                        {ev.repo_name}/{ev.branch}
+                      </span>
+                      <span className="inline-flex rounded-full border border-indigo-500/35 bg-indigo-500/12 px-2.5 py-0.5 font-mono text-[10px] text-indigo-200 shrink-0">
                         {ev.event_type}
                       </span>
-                    </td>
-                    <td className="px-4 py-3 text-zinc-300">
+                    </div>
+                    <p className="text-xs text-zinc-200">
                       {ev.pr_title
                         ? `PR #${ev.pr_number}: ${ev.pr_title}`
                         : `${ev.commit_count} commit(s) (${ev.after_sha.slice(0, 7)})`}
-                    </td>
-                  </tr>
+                    </p>
+                    <div className="flex items-center justify-between text-[11px] text-zinc-400">
+                      <span className="font-medium text-zinc-300">@{ev.actor_username}</span>
+                      <span>{new Date(ev.created_at).toLocaleString()}</span>
+                    </div>
+                  </div>
                 ))}
                 {filteredPushEvents.length === 0 && (
-                  <tr>
-                    <td colSpan={5} className="px-4 py-8 text-center text-sm text-zinc-400">
-                      {pushEvents.length === 0
-                        ? "No Git pushes or pull requests recorded yet."
-                        : `No Git events match "${searchQuery}".`}
-                    </td>
-                  </tr>
+                  <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-6 text-center text-xs text-zinc-400">
+                    {pushEvents.length === 0 ? "No Git activity recorded yet." : `No Git events match "${searchQuery}".`}
+                  </div>
                 )}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+              </div>
 
-      {/* Immutable Security Audit Logs */}
-      {(activeSection === "all" || activeSection === "audit") && (
-        <section aria-label="Owner Security and Activity Audit Log" className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <ShieldAlert className="w-5 h-5 text-amber-400" />
-              <h2 className="text-xl font-bold tracking-tight text-white">
-                Owner Security &amp; Activity Audit Log ({filteredLogs.length})
-              </h2>
+              {/* Desktop Table for Git Push Events */}
+              <div className="hidden md:block rounded-2xl border border-zinc-800 bg-[#0d0d11] overflow-x-auto ow-scroll-gutter">
+                <table className="w-full text-left text-[13px] min-w-[700px]">
+                  <thead className="bg-zinc-900/90 text-zinc-300 border-b border-zinc-800">
+                    <tr>
+                      <th scope="col" className="px-4 py-3 font-semibold">Timestamp</th>
+                      <th scope="col" className="px-4 py-3 font-semibold">Actor</th>
+                      <th scope="col" className="px-4 py-3 font-semibold">Repository / Branch</th>
+                      <th scope="col" className="px-4 py-3 font-semibold">Event</th>
+                      <th scope="col" className="px-4 py-3 font-semibold">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-zinc-800/80">
+                    {filteredPushEvents.map((ev) => (
+                      <tr key={ev.id} className="hover:bg-zinc-900/45 transition-colors">
+                        <td className="px-4 py-3 text-xs text-zinc-400 whitespace-nowrap" title={ev.created_at}>
+                          {new Date(ev.created_at).toLocaleString()}
+                        </td>
+                        <td className="px-4 py-3 font-medium text-white">@{ev.actor_username}</td>
+                        <td className="px-4 py-3 font-mono text-xs text-sky-300">
+                          {ev.repo_name}/{ev.branch}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span className="inline-flex rounded-full border border-indigo-500/35 bg-indigo-500/12 px-2.5 py-0.5 font-mono text-[11px] text-indigo-200">
+                            {ev.event_type}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-zinc-300">
+                          {ev.pr_title
+                            ? `PR #${ev.pr_number}: ${ev.pr_title}`
+                            : `${ev.commit_count} commit(s) (${ev.after_sha.slice(0, 7)})`}
+                        </td>
+                      </tr>
+                    ))}
+                    {filteredPushEvents.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-4 py-8 text-center text-xs text-zinc-400">
+                          {pushEvents.length === 0 ? "No Git activity recorded yet." : `No Git events match "${searchQuery}".`}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
+          )}
 
-            <div role="group" aria-label="Filter audit category" className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar gap-1.5 pb-0.5 sm:pb-0">
+          {(activeSection === "all" || activityTab === "audit") && (
+            <div className="space-y-3">
+              <div role="group" aria-label="Filter audit category" className="flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar gap-1.5 pb-0.5 sm:pb-0">
               {(
                 [
                   ["all", "All"],
@@ -2053,8 +2073,7 @@ export function OrgAdminPanel({
                   {label}
                 </button>
               ))}
-            </div>
-          </div>
+              </div>
 
           {/* Mobile Touch Cards for Audit Log */}
           <div className="md:hidden space-y-2.5">
@@ -2225,6 +2244,8 @@ export function OrgAdminPanel({
               </tbody>
             </table>
           </div>
+            </div>
+          )}
         </section>
       )}
     </div>
