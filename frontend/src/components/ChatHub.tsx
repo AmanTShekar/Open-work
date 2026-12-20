@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Check,
   CheckCheck,
@@ -73,7 +73,9 @@ import type {
   UserSummary,
   VoiceParticipantDTO,
 } from "@/lib/types";
+import { buildGroupedMemberRoster } from "@/lib/presenceMembers";
 import { mergePresenceSettings, resolveActiveInactiveHex } from "@/lib/presenceEngine";
+import { ActiveMembersList } from "./ActiveMembersList";
 import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
 import {
   classifyAudioFile,
@@ -447,8 +449,8 @@ export function ChatHub({
   const [pickerQuery, setPickerQuery] = useState("");
   const [groupAssets, setGroupAssets] = useState<AssetDTO[]>([]);
 
-  // Right Drawer: Thread | Pins | Search & Files
-  const [sidePanel, setSidePanel] = useState<"none" | "thread" | "pins" | "search">("none");
+  // Right Drawer: Members | Thread | Pins | Search & Files
+  const [sidePanel, setSidePanel] = useState<"none" | "members" | "thread" | "pins" | "search">("none");
   const [threadParent, setThreadParent] = useState<MessageDTO | null>(null);
   const [threadReplies, setThreadReplies] = useState<MessageDTO[]>([]);
   const [threadDraft, setThreadDraft] = useState("");
@@ -526,6 +528,17 @@ export function ChatHub({
 
   const userMap = new Map(allUsers.map((u) => [u.id, u]));
   const memberMap = new Map(members.map((m) => [m.user_id, m]));
+  const rosterSummary = useMemo(
+    () =>
+      buildGroupedMemberRoster({
+        allUsers,
+        members: mode === "group" ? members : undefined,
+        onlineUserIds,
+        currentUserId: currentUser.id,
+        currentUserStatus: currentUser.status,
+      }),
+    [allUsers, members, mode, onlineUserIds, currentUser.id, currentUser.status]
+  );
   const sortedRoles = [...roles].sort((a, b) => b.position - a.position);
   const taskByCode = new Map(tasks.map((t) => [t.code.toUpperCase(), t]));
 
@@ -2462,9 +2475,14 @@ export function ChatHub({
                           {activeChannel.topic}
                         </p>
                       ) : (
-                        <p className="text-xs text-zinc-400 leading-tight mt-0.5">
-                          {activeChannel.visibility === "private" ? "Private channel" : "Public channel"} · {onlineUserIds.size} online
-                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setSidePanel((prev) => (prev === "members" ? "none" : "members"))}
+                          className="text-xs text-zinc-400 hover:text-zinc-200 leading-tight mt-0.5 transition text-left"
+                        >
+                          {activeChannel.visibility === "private" ? "Private channel" : "Public channel"} ·{" "}
+                          <span className="text-emerald-400 font-medium">{rosterSummary.totalActiveCount} online</span>
+                        </button>
                       )}
                     </div>
                   </div>
@@ -2540,6 +2558,30 @@ export function ChatHub({
                       {pinnedMessages.length}
                     </span>
                   )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSidePanel((prev) => (prev === "members" ? "none" : "members"))}
+                  title="Show Active Members & Online Roster (Discord style)"
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-medium transition ${
+                    sidePanel === "members"
+                      ? "border-white bg-white text-zinc-950"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                  }`}
+                >
+                  <Users className="w-4 h-4" />
+                  <span className="hidden sm:inline">Members</span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                      sidePanel === "members"
+                        ? "bg-emerald-500/20 text-emerald-800"
+                        : "bg-emerald-500/15 text-emerald-300"
+                    }`}
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                    {rosterSummary.totalActiveCount}
+                  </span>
                 </button>
 
                 {canVoiceConnect && (
@@ -3424,6 +3466,22 @@ export function ChatHub({
           aria-label="Conversation details drawer"
           className="fixed inset-y-0 right-0 z-40 w-full max-w-sm shadow-2xl lg:shadow-none lg:static lg:w-80 xl:w-96 border-l border-zinc-800/80 bg-[#0d0d11] flex flex-col"
         >
+          {sidePanel === "members" && (
+            <ActiveMembersList
+              allUsers={allUsers}
+              members={mode === "group" ? members : undefined}
+              onlineUserIds={onlineUserIds}
+              currentUser={currentUser}
+              title={mode === "group" ? "Server Members" : "Active Teammates"}
+              onInspectProfile={onInspectProfile}
+              onStartDM={(uid) => {
+                void quickStartDirectMessage(uid);
+                setSidePanel("none");
+              }}
+              onClose={() => setSidePanel("none")}
+            />
+          )}
+
           {sidePanel === "thread" && threadParent && (
             <>
               <div className="px-4 py-3.5 border-b border-zinc-800/80 flex items-center justify-between">

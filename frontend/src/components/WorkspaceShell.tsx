@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   Bell,
@@ -40,11 +40,13 @@ import { api, buildWebSocketURL, tryRefreshSession } from "@/lib/api";
 import { resolveDMPreviewReceipt } from "@/lib/dmReadReceipts";
 import { getSearchKindMeta, parseSnippetHighlights } from "@/lib/searchUtils";
 import { usePresenceAutomation } from "@/hooks/usePresenceAutomation";
+import { buildGroupedMemberRoster } from "@/lib/presenceMembers";
 import {
   formatStatusSourceLabel,
   getContrastTextHex,
   mergePresenceSettings,
 } from "@/lib/presenceEngine";
+import { ActiveMembersList } from "./ActiveMembersList";
 import { RoleBadge, RoleIdentityIcon } from "./IdentityBadges";
 import { OpenWorkLogo } from "./OpenWorkLogo";
 import { OpenWorkStatusScreen } from "./OpenWorkStatusScreen";
@@ -236,6 +238,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const [showSecurity, setShowSecurity] = useState(false);
   const [securityModalTab, setSecurityModalTab] = useState<"profile" | "appearance" | "security">("profile");
   const [showStatusPopover, setShowStatusPopover] = useState(false);
+  const [showActiveRosterPopover, setShowActiveRosterPopover] = useState(false);
   const [collapsedSidebar, setCollapsedSidebar] = useState(false);
   const [collapsedSections, setCollapsedSections] = useState<{
     dm: boolean;
@@ -1146,6 +1149,21 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   }
 
   const unreadCount = notifications.filter((n) => !n.read_at).length;
+  const sidebarRoster = useMemo(
+    () =>
+      buildGroupedMemberRoster({
+        allUsers,
+        members: activeGroup ? groupMembers : undefined,
+        onlineUserIds,
+        currentUserId: user.id,
+        currentUserStatus: user.status,
+      }),
+    [allUsers, activeGroup, groupMembers, onlineUserIds, user.id, user.status]
+  );
+  const activePreviewUsers = useMemo(
+    () => [...sidebarRoster.online, ...sidebarRoster.awayBusy].slice(0, 4),
+    [sidebarRoster]
+  );
   const mobileTabTitle: Record<MainTab, string> = {
     chat: activeGroup?.name || "Group Chat",
     dm: "Direct Messages",
@@ -1925,8 +1943,92 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           </div>
         </nav>
 
-        {/* Landing Preference & User Identity Footer */}
+        {/* Landing Preference, Active Members Trigger & User Identity Footer */}
         <div className="relative border-t border-zinc-800/80 bg-zinc-950/90">
+          {showActiveRosterPopover && (
+            <>
+              <div
+                className="fixed inset-0 z-40 bg-black/50 md:bg-transparent"
+                onClick={() => setShowActiveRosterPopover(false)}
+              />
+              <div
+                role="dialog"
+                aria-label="Active workspace members"
+                className="fixed inset-x-3 bottom-24 z-50 h-[62dvh] max-h-[440px] md:inset-x-auto md:absolute md:bottom-full md:left-2 md:mb-2 md:w-[310px] md:h-[420px] rounded-2xl border border-zinc-800 bg-[#0d0d11]/98 backdrop-blur-md shadow-2xl overflow-hidden flex flex-col"
+              >
+                <ActiveMembersList
+                  allUsers={allUsers}
+                  members={activeGroup ? groupMembers : undefined}
+                  onlineUserIds={onlineUserIds}
+                  currentUser={user}
+                  title={activeGroup ? `${activeGroup.name} Members` : "Workspace Members"}
+                  onInspectProfile={(uid) => {
+                    setShowActiveRosterPopover(false);
+                    setInspectUserId(uid);
+                  }}
+                  onStartDM={(uid) => {
+                    setShowActiveRosterPopover(false);
+                    setMobileMenuOpen(false);
+                    void handleStartDMWithUser([uid], true);
+                  }}
+                  onClose={() => setShowActiveRosterPopover(false)}
+                />
+              </div>
+            </>
+          )}
+          <div className="px-3 pt-2 pb-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setShowStatusPopover(false);
+                setShowActiveRosterPopover((v) => !v);
+              }}
+              aria-expanded={showActiveRosterPopover}
+              title="View active, away, busy & offline members (Discord style)"
+              className={`w-full rounded-xl border px-2.5 py-1.5 flex items-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                showActiveRosterPopover
+                  ? "border-emerald-500/45 bg-emerald-500/10 text-white"
+                  : "border-zinc-800/80 bg-zinc-900/65 hover:border-zinc-700 hover:bg-zinc-900 text-zinc-200"
+              } ${collapsedSidebar ? "md:justify-center md:px-1.5" : "justify-between gap-2"}`}
+            >
+              {collapsedSidebar ? (
+                <span className="hidden md:inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-300">
+                  <Users className="w-3.5 h-3.5" />
+                  <span>{sidebarRoster.totalActiveCount}</span>
+                </span>
+              ) : null}
+              <span className={`flex items-center gap-2 min-w-0 ${collapsedSidebar ? "md:hidden" : ""}`}>
+                <span className="flex -space-x-1.5 shrink-0">
+                  {activePreviewUsers.map((entry) => (
+                    <span key={entry.user.id} className="ring-2 ring-zinc-950 rounded-full">
+                      <PersonalizedAvatar
+                        user={entry.user}
+                        sizeClass="w-5 h-5"
+                        textSizeClass="text-[8px]"
+                        onlineOverride={entry.isConnected}
+                        showStatusDot={false}
+                        showBadge={false}
+                      />
+                    </span>
+                  ))}
+                  {activePreviewUsers.length === 0 && (
+                    <Users className="w-3.5 h-3.5 text-zinc-400" />
+                  )}
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium truncate">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <span className="truncate">
+                    {sidebarRoster.totalActiveCount} Online · {sidebarRoster.offline.length} Offline
+                  </span>
+                </span>
+              </span>
+              <ChevronRight
+                className={`w-3.5 h-3.5 text-zinc-400 shrink-0 transition-transform ${
+                  showActiveRosterPopover ? "-rotate-90 text-emerald-300" : ""
+                } ${collapsedSidebar ? "md:hidden" : ""}`}
+              />
+            </button>
+          </div>
           {showStatusPopover && (
             <QuickStatusPopover
               user={user}
