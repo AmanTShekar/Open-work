@@ -6,6 +6,7 @@ import {
   Bug,
   Calendar,
   CheckCircle2,
+  ChevronRight,
   Clock,
   Edit3,
   ExternalLink,
@@ -16,10 +17,13 @@ import {
   GitBranch,
   Kanban,
   Layers,
+  LayoutGrid,
   Link2,
   List as ListIcon,
   ListTodo,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Paperclip,
   Play,
   Plus,
@@ -126,9 +130,32 @@ export function TaskHub({
   const [filters, setFilters] = useState<JiraFilterState>(DEFAULT_JIRA_FILTERS);
   const [boardShowAll, setBoardShowAll] = useState(false);
   const [hideEmptyCols, setHideEmptyCols] = useState(false);
+  const [collapseEmptyCols, setCollapseEmptyCols] = useState(true);
+  const [colOverrides, setColOverrides] = useState<Partial<Record<TaskStatus, boolean>>>({});
+  const [maximizedCol, setMaximizedCol] = useState<TaskStatus | null>(null);
   const [quickColKey, setQuickColKey] = useState<TaskStatus | null>(null);
   const [quickColTitle, setQuickColTitle] = useState("");
   const [swimlane, setSwimlane] = useState<"none" | "epic" | "assignee">("none");
+
+  function isColMinimized(colKey: TaskStatus, itemCount: number): boolean {
+    if (quickColKey === colKey) return false;
+    const override = colOverrides[colKey];
+    if (override !== undefined) return !override;
+    return collapseEmptyCols && itemCount === 0;
+  }
+
+  function toggleColMinimized(colKey: TaskStatus, currentlyMinimized: boolean) {
+    setColOverrides((prev) => ({ ...prev, [colKey]: currentlyMinimized }));
+    if (!currentlyMinimized && maximizedCol === colKey) {
+      setMaximizedCol(null);
+    }
+  }
+
+  function openQuickAddInCol(colKey: TaskStatus) {
+    setColOverrides((prev) => ({ ...prev, [colKey]: true }));
+    setQuickColTitle("");
+    setQuickColKey((cur) => (cur === colKey ? null : colKey));
+  }
 
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState("");
@@ -480,18 +507,507 @@ export function TaskHub({
     }
   }
 
+  function renderQuickColForm(colKey: TaskStatus, colLabel: string) {
+    if (!canManage || quickColKey !== colKey) return null;
+    return (
+      <div className="rounded-xl border border-zinc-700 bg-zinc-950 p-2.5 space-y-2">
+        <input
+          type="text"
+          autoFocus
+          value={quickColTitle}
+          onChange={(e) => setQuickColTitle(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void handleQuickColumnCreate(colKey);
+            } else if (e.key === "Escape") {
+              setQuickColKey(null);
+            }
+          }}
+          placeholder={`Add issue to ${colLabel}...`}
+          aria-label={`New issue title for ${colLabel}`}
+          className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[13px] text-white placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+        />
+        <div className="flex items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => setQuickColKey(null)}
+            className="rounded-lg px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleQuickColumnCreate(colKey)}
+            className="rounded-lg bg-white hover:bg-zinc-200 px-3 py-1 text-xs font-semibold text-zinc-950 transition"
+          >
+            Add
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  function renderIssueCard(t: TaskDTO) {
+    const parentEpic = t.parent_task_id ? taskMap.get(t.parent_task_id) : undefined;
+    return (
+      <article
+        key={t.id}
+        draggable={canManage}
+        onClick={() => setActiveIssueId(t.id)}
+        onDragStart={() => setDragTaskId(t.id)}
+        onDragEnd={() => {
+          setDragTaskId(null);
+          setDragOverCol(null);
+        }}
+        className={`rounded-2xl border border-zinc-800/90 bg-zinc-950 p-3 sm:p-3.5 space-y-2.5 hover:border-zinc-600 shadow-sm shadow-black/30 transition cursor-pointer ${
+          canManage ? "active:cursor-grabbing" : ""
+        } ${dragTaskId === t.id ? "opacity-50" : ""}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <JiraIssueIcon issueType={t.issue_type} className="w-4 h-4 shrink-0" />
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveIssueId(t.id);
+              }}
+              className="text-xs font-mono font-semibold text-sky-300 hover:text-white transition truncate focus-visible:outline-none focus-visible:underline"
+            >
+              {t.code}
+            </button>
+            {t.external_jira_key && (
+              <span className="text-[10px] font-mono rounded-md bg-sky-500/12 border border-sky-500/30 px-1.5 py-0.5 text-sky-200 shrink-0">
+                {t.external_jira_key}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {t.story_points !== null && t.story_points !== undefined && (
+              <span className="text-[11px] font-mono rounded-full border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200">
+                {t.story_points}
+              </span>
+            )}
+            <span className={`text-[10px] border px-2 py-0.5 rounded-full uppercase font-semibold ${PRIORITY_BADGE[t.priority]}`}>
+              {t.priority}
+            </span>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setActiveIssueId(t.id);
+          }}
+          className="block w-full text-left text-[14px] font-semibold text-white hover:text-zinc-200 leading-snug line-clamp-2 break-words focus-visible:outline-none focus-visible:underline"
+        >
+          {t.title}
+        </button>
+
+        {parentEpic && (
+          <div className="inline-flex items-center gap-1.5 rounded-lg bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-[11px] text-purple-200 max-w-full">
+            <span className="font-mono shrink-0">{parentEpic.code}</span>
+            <span className="truncate">{parentEpic.title}</span>
+          </div>
+        )}
+
+        {hasActiveBlockers(t) && (
+          <div className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/12 px-2 py-0.5 text-[11px] text-amber-200">
+            <Link2 className="w-3 h-3 shrink-0" /> Blocked by{" "}
+            {(t.blocked_by_ids || [])
+              .map((id) => taskMap.get(id)?.code)
+              .filter(Boolean)
+              .join(", ")}
+          </div>
+        )}
+
+        {getVisibleTaskTags(t.tags).length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {getVisibleTaskTags(t.tags).map((tag) => (
+              <span key={tag} className="rounded-md border border-indigo-500/25 bg-indigo-500/10 px-2 py-0.5 text-[11px] text-indigo-200">
+                #{tag}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {t.due_at && (
+          <div className={`flex items-center gap-1.5 text-xs ${isOverdue(t) ? "text-red-300 font-semibold" : "text-zinc-300"}`}>
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span>Due {new Date(t.due_at).toLocaleDateString()}</span>
+          </div>
+        )}
+
+        {(t.subtask_count > 0 || t.comment_count > 0 || t.assignee_ids.length > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 text-xs text-zinc-300">
+              {t.subtask_count > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <GitBranch className="w-3.5 h-3.5 text-zinc-400" />
+                  {t.subtask_done_count}/{t.subtask_count}
+                </span>
+              )}
+              {t.comment_count > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <MessageSquare className="w-3.5 h-3.5 text-zinc-400" />
+                  {t.comment_count}
+                </span>
+              )}
+            </div>
+            {t.assignee_ids.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {t.assignee_ids.map((aid) => (
+                  <span key={aid} className="text-[11px] rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-zinc-200">
+                    @{userMap.get(aid)?.username || "user"}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-zinc-800/80">
+          <select
+            aria-label={`Status for ${t.code} ${t.title}`}
+            disabled={!canManage}
+            value={t.status}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => {
+              e.stopPropagation();
+              moveStatus(t.id, e.target.value as TaskStatus);
+            }}
+            className="rounded-lg bg-zinc-900 border border-zinc-800 px-2 py-1 text-xs font-medium text-zinc-100 focus:border-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+          >
+            {COLUMNS.map((c) => (
+              <option key={c.key} value={c.key}>{c.label}</option>
+            ))}
+          </select>
+          <div className="flex items-center gap-1">
+            {t.external_jira_url && (
+              <a
+                href={t.external_jira_url}
+                target="_blank"
+                rel="noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`Open external Jira ticket for ${t.code}`}
+                title="Open external Jira ticket"
+                className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 hover:text-sky-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+            {onOpenTaskMedia && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenTaskMedia(t.id);
+                }}
+                aria-label={`Open media and files for ${t.code}`}
+                title="Attached files, videos & .zip"
+                className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 hover:text-sky-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              >
+                <Paperclip className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setReminderTaskId(t.id);
+              }}
+              aria-label={`Add reminder for ${t.code}`}
+              title="Add custom reminder"
+              className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 hover:text-indigo-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            >
+              <Bell className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveIssueId(t.id);
+              }}
+              aria-label={`Inspect details for ${t.code}`}
+              title="Open issue details"
+              className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+            {canManage && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  deleteTask(t.id);
+                }}
+                aria-label={`Move ${t.code} to trash`}
+                title="Move to trash"
+                className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      </article>
+    );
+  }
+
   function renderBoardColumns(laneTasks: TaskDTO[]) {
     const visibleCols = hideEmptyCols
       ? COLUMNS.filter((c) => laneTasks.some((t) => t.status === c.key))
       : COLUMNS;
     const colsToRender = visibleCols.length > 0 ? visibleCols : COLUMNS;
+    const focusedCol = maximizedCol ? COLUMNS.find((c) => c.key === maximizedCol) || null : null;
+
+    if (focusedCol) {
+      const colTasks = laneTasks.filter((t) => t.status === focusedCol.key);
+      const colPoints = colTasks.reduce((sum, t) => sum + (t.story_points ?? 0), 0);
+      return (
+        <div className="space-y-3">
+          {/* Quick Column Switcher & Drop Strip */}
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-800/85 bg-[#0d0d11] p-2">
+            <button
+              type="button"
+              onClick={() => setMaximizedCol(null)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-100 transition"
+              title="Restore all columns"
+            >
+              <LayoutGrid className="w-3.5 h-3.5 text-sky-400" />
+              <span>All Columns</span>
+            </button>
+            <span className="h-4 w-px bg-zinc-800 mx-0.5 hidden sm:inline-block" />
+            {COLUMNS.map((c) => {
+              const count = laneTasks.filter((t) => t.status === c.key).length;
+              const isActive = c.key === focusedCol.key;
+              const isDropHot = dragOverCol === c.key;
+              return (
+                <button
+                  key={c.key}
+                  type="button"
+                  onClick={() => setMaximizedCol(c.key)}
+                  onDragOver={(e) => {
+                    if (!canManage) return;
+                    e.preventDefault();
+                    setDragOverCol(c.key);
+                  }}
+                  onDragLeave={() => {
+                    if (dragOverCol === c.key) setDragOverCol(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragOverCol(null);
+                    if (canManage && dragTaskId) {
+                      void moveStatus(dragTaskId, c.key);
+                    }
+                    setDragTaskId(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                    isDropHot
+                      ? "border-white bg-white/15 text-white"
+                      : isActive
+                        ? "border-white bg-white text-zinc-950 font-semibold"
+                        : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                  }`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${c.dotClass}`} />
+                  <span>{c.label}</span>
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                      isActive ? "bg-zinc-200 text-zinc-900" : "bg-zinc-900 text-zinc-400"
+                    }`}
+                  >
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <section
+            aria-label={`${focusedCol.label} maximized column (${colTasks.length} issues)`}
+            className="rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-4 space-y-3"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-zinc-800/75">
+              <div className="flex items-center gap-2">
+                <span className={`w-2.5 h-2.5 rounded-full ${focusedCol.dotClass}`} />
+                <h3 className="text-sm font-semibold text-white">{focusedCol.label}</h3>
+                <span className="text-xs font-mono rounded-full border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200">
+                  {colTasks.length}
+                </span>
+                {colPoints > 0 && (
+                  <span className="text-[11px] font-mono rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-sky-200">
+                    {colPoints} pts
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => openQuickAddInCol(focusedCol.key)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-100 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Issue
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMaximizedCol(null)}
+                  aria-label="Restore board view"
+                  title="Restore all columns"
+                  className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-100 transition"
+                >
+                  <Minimize2 className="w-3.5 h-3.5" /> Restore
+                </button>
+              </div>
+            </div>
+
+            {renderQuickColForm(focusedCol.key, focusedCol.label)}
+
+            {colTasks.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                {colTasks.map(renderIssueCard)}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-zinc-800/80 bg-zinc-950/40 px-4 py-6 text-center space-y-2">
+                <p className="text-xs text-zinc-400">No issues in {focusedCol.label}</p>
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={() => openQuickAddInCol(focusedCol.key)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 transition"
+                  >
+                    <Plus className="w-3 h-3" /> Add Issue
+                  </button>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      );
+    }
 
     return (
-      <div className="flex gap-4 overflow-x-auto ow-scroll-gutter pb-3 snap-x">
+      <div className="flex flex-col md:flex-row gap-3 overflow-x-auto ow-scroll-gutter pb-2 snap-x">
         {colsToRender.map((col) => {
           const colTasks = laneTasks.filter((t) => t.status === col.key);
           const colPoints = colTasks.reduce((sum, t) => sum + (t.story_points ?? 0), 0);
           const isDropHot = dragOverCol === col.key;
+          const minimized = isColMinimized(col.key, colTasks.length);
+
+          if (minimized) {
+            return (
+              <section
+                key={col.key}
+                aria-label={`${col.label} minimized (${colTasks.length} issues)`}
+                onDragOver={(e) => {
+                  if (!canManage) return;
+                  e.preventDefault();
+                  setDragOverCol(col.key);
+                }}
+                onDragLeave={() => {
+                  if (dragOverCol === col.key) setDragOverCol(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOverCol(null);
+                  if (canManage && dragTaskId) {
+                    void moveStatus(dragTaskId, col.key);
+                  }
+                  setDragTaskId(null);
+                }}
+                className={`rounded-xl md:rounded-2xl border transition ${
+                  isDropHot
+                    ? "border-white/60 bg-white/[0.08]"
+                    : "border-zinc-800/85 bg-[#0d0d11]/90 hover:border-zinc-700"
+                } md:w-12 md:flex-none md:min-h-[240px] flex md:flex-col items-center justify-between px-3 py-2 md:px-1.5 md:py-3 gap-2`}
+              >
+                {/* Mobile Horizontal Minimized Strip */}
+                <div className="flex md:hidden items-center justify-between w-full gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleColMinimized(col.key, true)}
+                    className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                    title={`Expand ${col.label}`}
+                  >
+                    <ChevronRight className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${col.dotClass}`} />
+                    <span className="text-xs font-semibold uppercase tracking-wider text-zinc-200 truncate">
+                      {col.label}
+                    </span>
+                    <span className="text-[11px] font-mono rounded-full border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-zinc-300">
+                      {colTasks.length}
+                    </span>
+                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => openQuickAddInCol(col.key)}
+                        aria-label={`Add issue to ${col.label}`}
+                        className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMaximizedCol(col.key)}
+                      aria-label={`Maximize ${col.label}`}
+                      className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Desktop Narrow Vertical Rail */}
+                <div className="hidden md:flex flex-col items-center justify-between h-full w-full gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleColMinimized(col.key, true)}
+                    aria-label={`Expand ${col.label} column`}
+                    title={`Expand ${col.label}`}
+                    className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => toggleColMinimized(col.key, true)}
+                    title={`Click to expand ${col.label} (${colTasks.length})`}
+                    className="flex-1 flex flex-col items-center justify-center gap-2 py-2 w-full text-zinc-300 hover:text-white transition"
+                  >
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${col.dotClass}`} />
+                    <span className="text-[11px] font-mono rounded-full border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-zinc-200">
+                      {colTasks.length}
+                    </span>
+                    <span className="text-[11px] font-semibold uppercase tracking-wider [writing-mode:vertical-rl] rotate-180 select-none">
+                      {col.label}
+                    </span>
+                  </button>
+
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => openQuickAddInCol(col.key)}
+                      aria-label={`Quick add issue to ${col.label}`}
+                      title={`Add issue in ${col.label}`}
+                      className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </section>
+            );
+          }
+
           return (
             <section
               key={col.key}
@@ -512,35 +1028,32 @@ export function TaskHub({
                 }
                 setDragTaskId(null);
               }}
-              className={`min-w-[272px] lg:min-w-[284px] flex-1 snap-start rounded-2xl border p-3.5 flex flex-col gap-3 min-h-[300px] transition ${
+              className={`min-w-0 md:min-w-[240px] flex-1 snap-start rounded-2xl border p-3 flex flex-col gap-2.5 transition ${
                 isDropHot
                   ? "border-white/55 bg-white/[0.06]"
                   : "border-zinc-800/85 bg-[#0d0d11]"
               }`}
             >
-              <div className="flex items-center justify-between gap-2 px-1 py-0.5 border-b border-zinc-800/70 pb-2.5">
+              <div className="flex items-center justify-between gap-2 px-0.5 border-b border-zinc-800/70 pb-2">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className={`w-2 h-2 rounded-full shrink-0 ${col.dotClass}`} />
                   <span className="text-xs font-semibold uppercase tracking-wider text-zinc-200 truncate">
                     {col.label}
                   </span>
-                  <span className="text-xs font-mono rounded-full border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200 shrink-0">
+                  <span className="text-[11px] font-mono rounded-full border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-zinc-200 shrink-0">
                     {colTasks.length}
                   </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
                   {colPoints > 0 && (
-                    <span className="text-[11px] font-mono rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-sky-200">
-                      {colPoints} pts
+                    <span className="text-[10px] font-mono rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-sky-200 shrink-0">
+                      {colPoints}p
                     </span>
                   )}
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
                   {canManage && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setQuickColKey((cur) => (cur === col.key ? null : col.key));
-                        setQuickColTitle("");
-                      }}
+                      onClick={() => openQuickAddInCol(col.key)}
                       aria-label={`Quick add issue to ${col.label}`}
                       title={`Add issue in ${col.label}`}
                       className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
@@ -548,268 +1061,41 @@ export function TaskHub({
                       <Plus className="w-3.5 h-3.5" />
                     </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => setMaximizedCol(col.key)}
+                    aria-label={`Maximize ${col.label}`}
+                    title={`Maximize ${col.label}`}
+                    className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggleColMinimized(col.key, false)}
+                    aria-label={`Minimize ${col.label}`}
+                    title={`Minimize ${col.label}`}
+                    className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
 
-              {canManage && quickColKey === col.key && (
-                <div className="rounded-xl border border-zinc-700 bg-zinc-950 p-2.5 space-y-2">
-                  <input
-                    type="text"
-                    autoFocus
-                    value={quickColTitle}
-                    onChange={(e) => setQuickColTitle(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        void handleQuickColumnCreate(col.key);
-                      } else if (e.key === "Escape") {
-                        setQuickColKey(null);
-                      }
-                    }}
-                    placeholder={`Add issue to ${col.label}...`}
-                    aria-label={`New issue title for ${col.label}`}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[13px] text-white placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
-                  />
-                  <div className="flex items-center justify-end gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setQuickColKey(null)}
-                      className="rounded-lg px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800 transition"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleQuickColumnCreate(col.key)}
-                      className="rounded-lg bg-white hover:bg-zinc-200 px-3 py-1 text-xs font-semibold text-zinc-950 transition"
-                    >
-                      Add
-                    </button>
-                  </div>
-                </div>
-              )}
+              {renderQuickColForm(col.key, col.label)}
 
-              <div className="space-y-3 flex-1">
-                {colTasks.map((t) => {
-                  const parentEpic = t.parent_task_id ? taskMap.get(t.parent_task_id) : undefined;
-                  return (
-                    <article
-                      key={t.id}
-                      draggable={canManage}
-                      onClick={() => setActiveIssueId(t.id)}
-                      onDragStart={() => setDragTaskId(t.id)}
-                      onDragEnd={() => {
-                        setDragTaskId(null);
-                        setDragOverCol(null);
-                      }}
-                      className={`rounded-2xl border border-zinc-800/90 bg-zinc-950 p-4 space-y-3 hover:border-zinc-600 shadow-sm shadow-black/30 transition cursor-pointer ${
-                        canManage ? "active:cursor-grabbing" : ""
-                      } ${dragTaskId === t.id ? "opacity-50" : ""}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <JiraIssueIcon issueType={t.issue_type} className="w-4 h-4 shrink-0" />
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveIssueId(t.id);
-                            }}
-                            className="text-xs font-mono font-semibold text-sky-300 hover:text-white transition truncate focus-visible:outline-none focus-visible:underline"
-                          >
-                            {t.code}
-                          </button>
-                          {t.external_jira_key && (
-                            <span className="text-[10px] font-mono rounded-md bg-sky-500/12 border border-sky-500/30 px-1.5 py-0.5 text-sky-200 shrink-0">
-                              {t.external_jira_key}
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          {t.story_points !== null && t.story_points !== undefined && (
-                            <span className="text-[11px] font-mono rounded-full border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200">
-                              {t.story_points}
-                            </span>
-                          )}
-                          <span className={`text-[10px] border px-2 py-0.5 rounded-full uppercase font-semibold ${PRIORITY_BADGE[t.priority]}`}>
-                            {t.priority}
-                          </span>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setActiveIssueId(t.id);
-                        }}
-                        className="block w-full text-left text-[14.5px] font-semibold text-white hover:text-zinc-200 leading-snug line-clamp-2 break-words focus-visible:outline-none focus-visible:underline"
-                      >
-                        {t.title}
-                      </button>
-
-                      {parentEpic && (
-                        <div className="inline-flex items-center gap-1.5 rounded-lg bg-purple-500/15 border border-purple-500/30 px-2 py-0.5 text-[11px] text-purple-200 max-w-full">
-                          <span className="font-mono shrink-0">{parentEpic.code}</span>
-                          <span className="truncate">{parentEpic.title}</span>
-                        </div>
-                      )}
-
-                      {hasActiveBlockers(t) && (
-                        <div className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/12 px-2 py-0.5 text-[11px] text-amber-200">
-                          <Link2 className="w-3 h-3 shrink-0" /> Blocked by{" "}
-                          {(t.blocked_by_ids || [])
-                            .map((id) => taskMap.get(id)?.code)
-                            .filter(Boolean)
-                            .join(", ")}
-                        </div>
-                      )}
-
-                      {getVisibleTaskTags(t.tags).length > 0 && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {getVisibleTaskTags(t.tags).map((tag) => (
-                            <span key={tag} className="rounded-md border border-indigo-500/25 bg-indigo-500/10 px-2 py-0.5 text-[11px] text-indigo-200">
-                              #{tag}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {t.due_at && (
-                        <div className={`flex items-center gap-1.5 text-xs ${isOverdue(t) ? "text-red-300 font-semibold" : "text-zinc-300"}`}>
-                          <Clock className="w-3.5 h-3.5 shrink-0" />
-                          <span>Due {new Date(t.due_at).toLocaleDateString()}</span>
-                        </div>
-                      )}
-
-                      {(t.subtask_count > 0 || t.comment_count > 0 || t.assignee_ids.length > 0) && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                          <div className="flex items-center gap-2.5 text-xs text-zinc-300">
-                            {t.subtask_count > 0 && (
-                              <span className="inline-flex items-center gap-1">
-                                <GitBranch className="w-3.5 h-3.5 text-zinc-400" />
-                                {t.subtask_done_count}/{t.subtask_count}
-                              </span>
-                            )}
-                            {t.comment_count > 0 && (
-                              <span className="inline-flex items-center gap-1">
-                                <MessageSquare className="w-3.5 h-3.5 text-zinc-400" />
-                                {t.comment_count}
-                              </span>
-                            )}
-                          </div>
-                          {t.assignee_ids.length > 0 && (
-                            <div className="flex flex-wrap gap-1">
-                              {t.assignee_ids.map((aid) => (
-                                <span key={aid} className="text-[11px] rounded-md border border-zinc-800 bg-zinc-900 px-2 py-0.5 text-zinc-200">
-                                  @{userMap.get(aid)?.username || "user"}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      <div className="flex items-center justify-between gap-2 pt-3 border-t border-zinc-800/80">
-                        <select
-                          aria-label={`Status for ${t.code} ${t.title}`}
-                          disabled={!canManage}
-                          value={t.status}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => {
-                            e.stopPropagation();
-                            moveStatus(t.id, e.target.value as TaskStatus);
-                          }}
-                          className="rounded-xl bg-zinc-900 border border-zinc-800 px-2.5 py-1.5 text-xs font-medium text-zinc-100 focus:border-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                        >
-                          {COLUMNS.map((c) => (
-                            <option key={c.key} value={c.key}>{c.label}</option>
-                          ))}
-                        </select>
-                        <div className="flex items-center gap-1">
-                          {t.external_jira_url && (
-                            <a
-                              href={t.external_jira_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              aria-label={`Open external Jira ticket for ${t.code}`}
-                              title="Open external Jira ticket"
-                              className="p-1.5 min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 hover:text-sky-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </a>
-                          )}
-                          {onOpenTaskMedia && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onOpenTaskMedia(t.id);
-                              }}
-                              aria-label={`Open media and files for ${t.code}`}
-                              title="Attached files, videos & .zip"
-                              className="p-1.5 min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 hover:text-sky-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                            >
-                              <Paperclip className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setReminderTaskId(t.id);
-                            }}
-                            aria-label={`Add reminder for ${t.code}`}
-                            title="Add custom reminder"
-                            className="p-1.5 min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 hover:text-indigo-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                          >
-                            <Bell className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveIssueId(t.id);
-                            }}
-                            aria-label={`Inspect details for ${t.code}`}
-                            title="Open issue details"
-                            className="p-1.5 min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-zinc-800 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          {canManage && (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                deleteTask(t.id);
-                              }}
-                              aria-label={`Move ${t.code} to trash`}
-                              title="Move to trash"
-                              className="p-1.5 min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-900/70 text-zinc-300 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-300 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-400"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
+              <div className="space-y-2.5 flex-1">
+                {colTasks.map(renderIssueCard)}
                 {colTasks.length === 0 && (
-                  <div className="rounded-xl border border-dashed border-zinc-800/80 bg-zinc-950/40 px-3 py-8 text-center space-y-2">
-                    <p className="text-xs text-zinc-400">No issues in {col.label}</p>
+                  <div className="rounded-xl border border-dashed border-zinc-800/80 bg-zinc-950/40 px-3 py-4 flex items-center justify-between gap-2">
+                    <span className="text-xs text-zinc-500">Empty</span>
                     {canManage && (
                       <button
                         type="button"
-                        onClick={() => {
-                          setQuickColKey(col.key);
-                          setQuickColTitle("");
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 transition"
+                        onClick={() => openQuickAddInCol(col.key)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2 py-1 text-[11px] font-medium text-zinc-200 transition"
                       >
-                        <Plus className="w-3 h-3" /> Add Issue
+                        <Plus className="w-3 h-3" /> Add
                       </button>
                     )}
                   </div>
@@ -928,7 +1214,7 @@ export function TaskHub({
   ).length;
 
   return (
-    <div className="p-6 sm:p-8 lg:p-10 space-y-6 max-w-[1600px] mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 space-y-4 max-w-[1600px] mx-auto">
       {error && (
         <div role="alert" className="rounded-2xl border border-red-500/35 bg-red-500/12 px-4 py-3 text-[13px] text-red-200 flex items-center justify-between gap-3">
           <span>{error}</span>
@@ -939,7 +1225,7 @@ export function TaskHub({
       )}
 
       {/* Header: strictly Tasks & Deadlines vs Jira Board & Sprints */}
-      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-zinc-800/85">
+      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-zinc-800/85">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
             {mode === "jira" ? "Jira Board & Sprints" : "Tasks & Deadlines"}
@@ -1068,7 +1354,7 @@ export function TaskHub({
             >
               Unassigned ({unassignedCount})
             </button>
-            {overdueCount > 0 && (
+            {mode === "notion" && overdueCount > 0 && (
               <button
                 type="button"
                 onClick={() => setView("deadlines")}
@@ -1078,20 +1364,41 @@ export function TaskHub({
               </button>
             )}
             {view === "kanban" && (
-              <button
-                type="button"
-                onClick={() => setHideEmptyCols((v) => !v)}
-                aria-pressed={hideEmptyCols}
-                title={hideEmptyCols ? "Show all 5 workflow columns" : "Hide columns with 0 issues"}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-                  hideEmptyCols
-                    ? "border-sky-500/45 bg-sky-500/15 text-sky-100"
-                    : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-800"
-                }`}
-              >
-                {hideEmptyCols ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                <span>{hideEmptyCols ? "Show All Columns" : "Hide Empty Columns"}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !collapseEmptyCols;
+                    setCollapseEmptyCols(next);
+                    setColOverrides({});
+                    if (maximizedCol) setMaximizedCol(null);
+                  }}
+                  aria-pressed={collapseEmptyCols}
+                  title={collapseEmptyCols ? "Expand all empty workflow columns" : "Minimize empty workflow columns into slim rails"}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                    collapseEmptyCols
+                      ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-100"
+                      : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-800"
+                  }`}
+                >
+                  {collapseEmptyCols ? <Maximize2 className="w-3.5 h-3.5" /> : <Minimize2 className="w-3.5 h-3.5" />}
+                  <span>{collapseEmptyCols ? "Expand Empty" : "Minimize Empty"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setHideEmptyCols((v) => !v)}
+                  aria-pressed={hideEmptyCols}
+                  title={hideEmptyCols ? "Show all 5 workflow columns" : "Hide columns with 0 issues completely"}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                    hideEmptyCols
+                      ? "border-sky-500/45 bg-sky-500/15 text-sky-100"
+                      : "border-zinc-800 bg-zinc-950 text-zinc-300 hover:bg-zinc-800"
+                  }`}
+                >
+                  {hideEmptyCols ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                  <span>{hideEmptyCols ? "Show Empty" : "Hide Empty"}</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -1440,8 +1747,8 @@ export function TaskHub({
 
       {/* Active Sprint Banner & Progress + Board View */}
       {view === "kanban" && (
-        <div className="space-y-4">
-          <div className="rounded-2xl border border-zinc-800/85 bg-[#0d0d11] p-4 flex flex-wrap items-center justify-between gap-4">
+        <div className="space-y-3">
+          <div className="rounded-2xl border border-zinc-800/85 bg-[#0d0d11] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1 min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold text-white">
