@@ -9,6 +9,7 @@ import type {
   AutomationRuleDTO,
   AutomationRunDTO,
   ChannelDTO,
+  ChannelReadReceiptDTO,
   CodeRemarkDTO,
   GitBranchDTO,
   GitCommitDTO,
@@ -899,7 +900,7 @@ export const api = {
       body: JSON.stringify({ user_ids: userIds, name }),
     }),
   markChannelRead: (channelId: string) =>
-    rawFetch<{ ok: boolean }>(`/channels/${channelId}/read`, { method: "POST" }),
+    rawFetch<{ ok: boolean; last_read_at?: string }>(`/channels/${channelId}/read`, { method: "POST" }),
 
   listMessages: (
     channelId: string,
@@ -920,7 +921,9 @@ export const api = {
       params.set("before", beforeLegacy);
     }
     const qs = params.toString();
-    return rawFetch<{ messages: MessageDTO[] }>(`/channels/${channelId}/messages${qs ? `?${qs}` : ""}`);
+    return rawFetch<{ messages: MessageDTO[]; read_receipts?: ChannelReadReceiptDTO[] }>(
+      `/channels/${channelId}/messages${qs ? `?${qs}` : ""}`
+    );
   },
   sendMessage: (
     channelId: string,

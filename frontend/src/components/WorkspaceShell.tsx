@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import {
   Bell,
+  Check,
+  CheckCheck,
   CheckSquare,
   ChevronDown,
   ChevronRight,
@@ -35,6 +37,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, buildWebSocketURL, tryRefreshSession } from "@/lib/api";
+import { resolveDMPreviewReceipt } from "@/lib/dmReadReceipts";
 import { getSearchKindMeta, parseSnippetHighlights } from "@/lib/searchUtils";
 import { usePresenceAutomation } from "@/hooks/usePresenceAutomation";
 import {
@@ -48,6 +51,7 @@ import { OpenWorkStatusScreen } from "./OpenWorkStatusScreen";
 import { PageIcon } from "./PageIcon";
 import {
   PersonalizedAvatar,
+  StatusIndicatorGlyph,
   UserProfileCardModal,
   formatSpecialTag,
   getStatusMeta,
@@ -210,6 +214,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const [popupDmMinimized, setPopupDmMinimized] = useState<boolean>(false);
   const [dmToast, setDmToast] = useState<{
     channelId: string;
+    authorId?: string | null;
     authorName: string;
     body: string;
     createdAt: string;
@@ -496,6 +501,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       if (!isViewingThisDM && !fromSelf) {
         setDmToast({
           channelId: msg.channel_id,
+          authorId: msg.author_id,
           authorName: msg.author_name || "Teammate",
           body: msg.body,
           createdAt: msg.created_at,
@@ -520,11 +526,29 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           ...hit,
           last_message_body: msg.body,
           last_message_author: msg.author_name,
+          last_message_author_id: msg.author_id || null,
           last_message_at: msg.created_at,
           unread_count: isViewingThisDM || fromSelf ? 0 : (hit.unread_count || 0) + 1,
         };
         return [updated, ...prev.filter((d) => d.id !== msg.channel_id)];
       });
+    } else if (lastWsEvent.type === "dm.read" && lastWsEvent.payload) {
+      const p = lastWsEvent.payload as { channel_id: string; user_id: string; last_read_at: string };
+      if (p.channel_id && p.user_id && p.last_read_at) {
+        setDms((prev) =>
+          prev.map((d) => {
+            if (d.id !== p.channel_id) return d;
+            if (p.user_id === user.id) {
+              return { ...d, unread_count: 0 };
+            }
+            const existing = d.read_receipts || [];
+            const nextReceipts = existing.some((r) => r.user_id === p.user_id)
+              ? existing.map((r) => (r.user_id === p.user_id ? { ...r, last_read_at: p.last_read_at } : r))
+              : [...existing, { user_id: p.user_id, last_read_at: p.last_read_at }];
+            return { ...d, read_receipts: nextReceipts };
+          })
+        );
+      }
     } else if (lastWsEvent.type === "dm.typing" && lastWsEvent.payload) {
       const p = lastWsEvent.payload as { channel_id: string; user_id: string; is_typing?: boolean };
       if (p.channel_id && p.user_id && p.user_id !== user.id) {
@@ -1490,6 +1514,11 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   const unread = dm.unread_count || 0;
                   const isPopupOpen = popupDmChannelId === dm.id && !popupDmMinimized;
                   const isTypingHere = Object.keys(dmTypingUsers).some((k) => k.startsWith(`${dm.id}:`));
+                  const otherIds = (dm.dm_user_ids || []).filter((id) => id !== user.id);
+                  const is1on1 = otherIds.length === 1;
+                  const peer = is1on1 ? allUsers.find((u) => u.id === otherIds[0]) : undefined;
+                  const peerOnline = otherIds.some((id) => onlineUserIds.has(id));
+                  const { lastFromSelf, isLastSeen } = resolveDMPreviewReceipt(dm, user.id);
                   return (
                     <button
                       key={dm.id}
@@ -1505,7 +1534,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                         setMobileMenuOpen(false);
                       }}
                       title="Open Direct Message popup"
-                      className={`w-full min-h-[34px] flex items-center justify-between gap-2 rounded-xl pl-3.5 pr-2.5 py-1.5 text-[13px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                      className={`w-full min-h-[36px] flex items-center justify-between gap-2 rounded-xl pl-2.5 pr-2.5 py-1.5 text-[13px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
                         (tab === "dm" && selectedChatChannelId === dm.id) || isPopupOpen
                           ? "bg-white/[0.1] text-white font-semibold"
                           : unread > 0
@@ -1513,20 +1542,39 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                             : "text-zinc-300 hover:bg-zinc-800/65 hover:text-white"
                       }`}
                     >
-                      <span className="truncate flex items-center gap-1.5">
+                      <span className="truncate flex items-center gap-2 min-w-0">
+                        <PersonalizedAvatar
+                          user={peer}
+                          nameFallback={dmDisplayName(dm)}
+                          sizeClass="w-6 h-6"
+                          textSizeClass="text-[9px]"
+                          onlineOverride={peerOnline}
+                          showStatusDot
+                          showBadge={false}
+                        />
                         <span className="truncate">{dmDisplayName(dm)}</span>
                         {isTypingHere && (
                           <span className="text-[11px] text-emerald-400 font-medium shrink-0">typing...</span>
                         )}
                       </span>
-                      {unread > 0 && (
-                        <span
-                          style={activeBadgeStyle}
-                          className="shrink-0 min-w-[18px] h-[18px] rounded-full text-[10px] font-bold flex items-center justify-center px-1"
-                        >
-                          {unread}
-                        </span>
-                      )}
+                      <span className="inline-flex items-center gap-1 shrink-0">
+                        {lastFromSelf && unread === 0 && (
+                          <span
+                            title={isLastSeen ? "Seen" : "Delivered"}
+                            className={isLastSeen ? "text-sky-400" : "text-zinc-500"}
+                          >
+                            {isLastSeen ? <CheckCheck className="w-3.5 h-3.5" /> : <Check className="w-3.5 h-3.5" />}
+                          </span>
+                        )}
+                        {unread > 0 && (
+                          <span
+                            style={activeBadgeStyle}
+                            className="min-w-[18px] h-[18px] rounded-full text-[10px] font-bold flex items-center justify-center px-1"
+                          >
+                            {unread}
+                          </span>
+                        )}
+                      </span>
                     </button>
                   );
                 })}
@@ -1928,7 +1976,12 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               collapsedSidebar ? "md:justify-center md:w-12" : "flex-1 -m-1"
             }`}
           >
-            <PersonalizedAvatar user={user} sizeClass="w-9 h-9" showStatusDot />
+            <PersonalizedAvatar
+              user={user}
+              sizeClass="w-9 h-9"
+              onlineOverride={user.status !== "offline"}
+              showStatusDot
+            />
             <div className={`min-w-0 space-y-0.5 ${collapsedSidebar ? "md:hidden" : ""}`}>
               <div className="flex items-center gap-1.5">
                 <p className="text-[13px] font-semibold text-zinc-100 truncate">{user.display_name}</p>
@@ -1953,22 +2006,21 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   />
                 )}
               </div>
-              {(user.custom_status || user.status !== "online" || selfAutoLabel) && (
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span
-                    style={{ backgroundColor: selfStatusMeta.hexColor }}
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                  />
-                  <span className="text-[11px] text-zinc-300 truncate">
-                    {user.custom_status || selfStatusMeta.label}
+              <div className="flex items-center gap-1.5 min-w-0">
+                <StatusIndicatorGlyph
+                  status={user.status}
+                  settings={presencePrefs}
+                  sizeClass="w-2.5 h-2.5"
+                />
+                <span className="text-[11px] text-zinc-300 truncate">
+                  {user.custom_status || selfStatusMeta.label}
+                </span>
+                {selfAutoLabel && (
+                  <span className="shrink-0 rounded bg-zinc-800/90 px-1 py-0 text-[9px] text-zinc-300">
+                    Auto
                   </span>
-                  {selfAutoLabel && (
-                    <span className="shrink-0 rounded bg-zinc-800/90 px-1 py-0 text-[9px] text-zinc-300">
-                      Auto
-                    </span>
-                  )}
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </button>
 
@@ -2457,9 +2509,15 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-full bg-emerald-600/25 border border-emerald-400/40 text-emerald-100 flex items-center justify-center text-xs font-semibold shrink-0">
-                {dmToast.authorName.slice(0, 2).toUpperCase()}
-              </div>
+              <PersonalizedAvatar
+                user={dmToast.authorId ? allUsers.find((u) => u.id === dmToast.authorId) : undefined}
+                nameFallback={dmToast.authorName}
+                sizeClass="w-8 h-8"
+                textSizeClass="text-xs"
+                onlineOverride={dmToast.authorId ? onlineUserIds.has(dmToast.authorId) : true}
+                showStatusDot
+                showBadge={false}
+              />
               <div className="min-w-0">
                 <p className="text-xs font-semibold text-zinc-100 truncate">{dmToast.authorName}</p>
                 <p className="text-[10px] text-emerald-400">New Direct Message</p>

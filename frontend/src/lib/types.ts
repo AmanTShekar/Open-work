@@ -271,6 +271,11 @@ export interface VoiceParticipantDTO {
   screen_on: boolean;
 }
 
+export interface ChannelReadReceiptDTO {
+  user_id: string;
+  last_read_at: string;
+}
+
 export interface ChannelDTO {
   id: string;
   work_group_id: string | null;
@@ -284,8 +289,10 @@ export interface ChannelDTO {
   dm_user_ids?: string[];
   last_message_body?: string;
   last_message_author?: string;
+  last_message_author_id?: string | null;
   last_message_at?: string | null;
   unread_count?: number;
+  read_receipts?: ChannelReadReceiptDTO[];
 }
 
 export interface UserWorkspaceStateDTO {

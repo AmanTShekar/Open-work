@@ -20,22 +20,30 @@ import (
 
 var mentionRe = regexp.MustCompile(`@([a-zA-Z0-9_.-]{3,32})`)
 
+// ChannelReadReceiptDTO records when a participant last read messages in a DM channel.
+type ChannelReadReceiptDTO struct {
+	UserID     string    `json:"user_id"`
+	LastReadAt time.Time `json:"last_read_at"`
+}
+
 // ChannelDTO describes a text, voice, git_feed, or DM channel.
 type ChannelDTO struct {
-	ID                string                `json:"id"`
-	WorkGroupID       *string               `json:"work_group_id"`
-	Kind              string                `json:"kind"`
-	Visibility        string                `json:"visibility"`
-	Name              string                `json:"name"`
-	Topic             string                `json:"topic"`
-	CreatedAt         time.Time             `json:"created_at"`
-	AllowedRoleIDs    []string              `json:"allowed_role_ids,omitempty"`
-	VoiceParticipants []ws.VoiceParticipant `json:"voice_participants,omitempty"`
-	DMUserIDs         []string              `json:"dm_user_ids,omitempty"`
-	LastMessageBody   string                `json:"last_message_body,omitempty"`
-	LastMessageAuthor string                `json:"last_message_author,omitempty"`
-	LastMessageAt     *time.Time            `json:"last_message_at,omitempty"`
-	UnreadCount       int                   `json:"unread_count"`
+	ID                  string                  `json:"id"`
+	WorkGroupID         *string                 `json:"work_group_id"`
+	Kind                string                  `json:"kind"`
+	Visibility          string                  `json:"visibility"`
+	Name                string                  `json:"name"`
+	Topic               string                  `json:"topic"`
+	CreatedAt           time.Time               `json:"created_at"`
+	AllowedRoleIDs      []string                `json:"allowed_role_ids,omitempty"`
+	VoiceParticipants   []ws.VoiceParticipant   `json:"voice_participants,omitempty"`
+	DMUserIDs           []string                `json:"dm_user_ids,omitempty"`
+	LastMessageBody     string                  `json:"last_message_body,omitempty"`
+	LastMessageAuthor   string                  `json:"last_message_author,omitempty"`
+	LastMessageAuthorID *string                 `json:"last_message_author_id,omitempty"`
+	LastMessageAt       *time.Time              `json:"last_message_at,omitempty"`
+	UnreadCount         int                     `json:"unread_count"`
+	ReadReceipts        []ChannelReadReceiptDTO `json:"read_receipts,omitempty"`
 }
 
 // ReactionSummary summarizes emoji reactions on a message.
@@ -672,7 +680,7 @@ func (e *Env) ManageChannelMember(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"ok": true})
 }
 
-// ListDMs lists all 1-on-1 and group direct message conversations ordered by latest activity, with unread counts.
+// ListDMs lists all 1-on-1 and group direct message conversations ordered by latest activity, with unread counts and read receipts.
 func (e *Env) ListDMs(c *fiber.Ctx) error {
 	uid, _ := security.CurrentUser(c)
 	rows, err := e.Pool.Query(c.Context(), `
@@ -680,6 +688,7 @@ func (e *Env) ListDMs(c *fiber.Ctx) error {
 		       COALESCE(ARRAY(SELECT cm2.user_id::text FROM channel_members cm2 WHERE cm2.channel_id = c.id), '{}'),
 		       COALESCE(lm.body, ''),
 		       COALESCE(lm.author_name, ''),
+		       lm.author_id,
 		       lm.created_at,
 		       COALESCE((
 		           SELECT COUNT(*)::int
@@ -693,7 +702,7 @@ func (e *Env) ListDMs(c *fiber.Ctx) error {
 		JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = $1
 		LEFT JOIN channel_reads cr ON cr.channel_id = c.id AND cr.user_id = $1
 		LEFT JOIN LATERAL (
-			SELECT m.body, COALESCE(u.display_name, u.username, '') AS author_name, m.created_at
+			SELECT m.body, COALESCE(u.display_name, u.username, '') AS author_name, m.author_id::text AS author_id, m.created_at
 			FROM messages m
 			LEFT JOIN users u ON u.id = m.author_id
 			WHERE m.channel_id = c.id AND m.deleted_at IS NULL
@@ -709,40 +718,97 @@ func (e *Env) ListDMs(c *fiber.Ctx) error {
 	defer rows.Close()
 
 	dms := []ChannelDTO{}
+	dmIDs := []string{}
 	for rows.Next() {
 		var ch ChannelDTO
 		if err := rows.Scan(
 			&ch.ID, &ch.Kind, &ch.Visibility, &ch.Name, &ch.Topic, &ch.CreatedAt, &ch.DMUserIDs,
-			&ch.LastMessageBody, &ch.LastMessageAuthor, &ch.LastMessageAt, &ch.UnreadCount,
+			&ch.LastMessageBody, &ch.LastMessageAuthor, &ch.LastMessageAuthorID, &ch.LastMessageAt, &ch.UnreadCount,
 		); err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "scan error"})
 		}
 		if e.Hub != nil {
 			ch.VoiceParticipants = e.Hub.VoiceParticipants(ch.ID)
 		}
+		dmIDs = append(dmIDs, ch.ID)
 		dms = append(dms, ch)
 	}
+
+	if len(dmIDs) > 0 {
+		if rrRows, rrErr := e.Pool.Query(c.Context(), `
+			SELECT channel_id::text, user_id::text, last_read_at
+			FROM channel_reads
+			WHERE channel_id = ANY($1::uuid[]) AND user_id <> $2
+		`, dmIDs, uid); rrErr == nil {
+			receiptMap := map[string][]ChannelReadReceiptDTO{}
+			for rrRows.Next() {
+				var cid, ruid string
+				var ts time.Time
+				if rrRows.Scan(&cid, &ruid, &ts) == nil {
+					receiptMap[cid] = append(receiptMap[cid], ChannelReadReceiptDTO{
+						UserID:     ruid,
+						LastReadAt: ts,
+					})
+				}
+			}
+			rrRows.Close()
+			for i := range dms {
+				if rr := receiptMap[dms[i].ID]; len(rr) > 0 {
+					dms[i].ReadReceipts = rr
+				}
+			}
+		}
+	}
+
 	return c.JSON(fiber.Map{
 		"dms":             dms,
 		"online_user_ids": e.onlineUsers(),
 	})
 }
 
-// MarkChannelRead updates the authenticated user's read timestamp for a channel or DM.
+func (e *Env) broadcastDMRead(ctx context.Context, channelID, readerID string, readAt time.Time) {
+	if e.Hub == nil || e.Pool == nil {
+		return
+	}
+	payload := map[string]any{
+		"channel_id":   channelID,
+		"user_id":      readerID,
+		"last_read_at": readAt,
+	}
+	rows, err := e.Pool.Query(ctx, `SELECT user_id::text FROM channel_members WHERE channel_id = $1`, channelID)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var mid string
+		if rows.Scan(&mid) == nil && mid != "" {
+			e.Hub.BroadcastUser(mid, "dm.read", channelID, payload)
+		}
+	}
+}
+
+// MarkChannelRead updates the authenticated user's read timestamp for a channel or DM and broadcasts real-time DM read receipts.
 func (e *Env) MarkChannelRead(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	channelID := c.Params("channelId")
-	if _, err := e.resolveChannelAccess(c.Context(), channelID, uid, isOwner); err != nil {
+	chAccess, err := e.resolveChannelAccess(c.Context(), channelID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
 	}
-	if _, err := e.Pool.Exec(c.Context(), `
+	var readAt time.Time
+	if err := e.Pool.QueryRow(c.Context(), `
 		INSERT INTO channel_reads (channel_id, user_id, last_read_at)
 		VALUES ($1, $2, NOW())
 		ON CONFLICT (channel_id, user_id) DO UPDATE SET last_read_at = NOW()
-	`, channelID, uid); err != nil {
+		RETURNING last_read_at
+	`, channelID, uid).Scan(&readAt); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to mark channel read"})
 	}
-	return c.JSON(fiber.Map{"ok": true})
+	if chAccess.Kind == "dm" {
+		e.broadcastDMRead(c.Context(), channelID, uid, readAt)
+	}
+	return c.JSON(fiber.Map{"ok": true, "last_read_at": readAt})
 }
 
 // StartDM opens an existing 1-on-1 DM or creates a new 1-on-1 / group DM conversation.
@@ -834,7 +900,8 @@ func (e *Env) StartDM(c *fiber.Ctx) error {
 func (e *Env) ListMessages(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	channelID := c.Params("channelId")
-	if _, err := e.resolveChannelAccess(c.Context(), channelID, uid, isOwner); err != nil {
+	chAccess, err := e.resolveChannelAccess(c.Context(), channelID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
 	}
 	parentID := strings.TrimSpace(c.Query("parent_id"))
@@ -930,7 +997,26 @@ func (e *Env) ListMessages(c *fiber.Ctx) error {
 		}
 	}
 
-	return c.JSON(fiber.Map{"messages": msgs})
+	resp := fiber.Map{"messages": msgs}
+	if chAccess.Kind == "dm" {
+		readReceipts := []ChannelReadReceiptDTO{}
+		if rrRows, rrErr := e.Pool.Query(c.Context(), `
+			SELECT user_id::text, last_read_at
+			FROM channel_reads
+			WHERE channel_id = $1 AND user_id <> $2
+		`, channelID, uid); rrErr == nil {
+			for rrRows.Next() {
+				var rr ChannelReadReceiptDTO
+				if rrRows.Scan(&rr.UserID, &rr.LastReadAt) == nil {
+					readReceipts = append(readReceipts, rr)
+				}
+			}
+			rrRows.Close()
+		}
+		resp["read_receipts"] = readReceipts
+	}
+
+	return c.JSON(resp)
 }
 
 // SendMessage posts a new message or threaded reply, notifies @mentioned users, and broadcasts over WebSockets.

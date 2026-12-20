@@ -760,7 +760,7 @@ export function RoleManager({
                           return (
                             <div key={m.user_id} className="px-4 py-3 flex items-center justify-between gap-3">
                               <div className="flex items-center gap-3 min-w-0">
-                                <PersonalizedAvatar user={u} nameFallback={m.display_name} sizeClass="w-8 h-8" />
+                                <PersonalizedAvatar user={u} nameFallback={m.display_name} sizeClass="w-8 h-8" showStatusDot />
                                 <div className="min-w-0">
                                   <p className="text-sm font-medium text-zinc-100 truncate">{m.display_name}</p>
                                   <p className="text-xs font-mono text-zinc-400 truncate">

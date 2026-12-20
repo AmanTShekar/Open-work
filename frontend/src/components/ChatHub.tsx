@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Check,
+  CheckCheck,
   CheckCircle2,
   CheckSquare,
   ChevronDown,
@@ -53,6 +54,12 @@ import {
   X,
 } from "lucide-react";
 import { api, uploadAssetFile } from "@/lib/api";
+import {
+  findLastOutgoingMessageIndex,
+  mergeReadReceiptsIntoMap,
+  resolveDMPreviewReceipt,
+  resolveMessageReadReceipt,
+} from "@/lib/dmReadReceipts";
 import type {
   AssetAccessResponse,
   AssetAccessScope,
@@ -79,7 +86,14 @@ import { AssetAccessBadge, RoleBadge, RoleIdentityIcon, summarizeRoleScope } fro
 import { PageIcon } from "./PageIcon";
 import { PdfPreview } from "./PdfPreview";
 import { PhotoPreview } from "./PhotoPreview";
-import { PersonalizedAvatar, formatSpecialTag, matchesUserSearch } from "./UserProfileUI";
+import {
+  PersonalizedAvatar,
+  StatusIndicatorGlyph,
+  formatSpecialTag,
+  getStatusMeta,
+  matchesUserSearch,
+  resolveEffectiveStatus,
+} from "./UserProfileUI";
 import { RoleAccessPicker } from "./RoleAccessControls";
 import { TextCodePreview } from "./TextCodePreview";
 import { VideoPreview } from "./VideoPreview";
@@ -406,6 +420,7 @@ export function ChatHub({
 
   const [channels, setChannels] = useState<ChannelDTO[]>([]);
   const [dms, setDms] = useState<ChannelDTO[]>([]);
+  const [dmReadReceiptsByChannel, setDmReadReceiptsByChannel] = useState<Record<string, Record<string, string>>>({});
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [activeChannelId, setActiveChannelId] = useState<string>("");
   const [messages, setMessages] = useState<MessageDTO[]>([]);
@@ -520,6 +535,15 @@ export function ChatHub({
     ]);
     setChannels(chRes.channels);
     setDms(dmRes.dms);
+    setDmReadReceiptsByChannel((prev) => {
+      const next = { ...prev };
+      for (const dm of dmRes.dms) {
+        if (dm.read_receipts && dm.read_receipts.length > 0) {
+          next[dm.id] = mergeReadReceiptsIntoMap(next[dm.id], dm.read_receipts, currentUser.id);
+        }
+      }
+      return next;
+    });
     onDMsUpdated?.(dmRes.dms);
     const initialOnline =
       chRes.online_user_ids.length > 0 ? chRes.online_user_ids : dmRes.online_user_ids || [];
@@ -548,7 +572,7 @@ export function ChatHub({
       const firstText = chRes.channels.find((c) => c.kind === "text" || c.kind === "git_feed");
       return (publicGeneral || anyPublicText || firstText)?.id || dmRes.dms[0]?.id || "";
     });
-  }, [groupId, mode, selectedChannelId, onDMsUpdated]);
+  }, [groupId, mode, selectedChannelId, onDMsUpdated, currentUser.id]);
 
   useEffect(() => {
     setActiveChannelId(selectedChannelId || "");
@@ -580,19 +604,28 @@ export function ChatHub({
     if (currentCh) {
       onActiveChannelChange?.(currentCh);
     }
-    api.markChannelRead(activeChannelId).catch(() => {});
-    setDms((prev) => {
-      const target = prev.find((d) => d.id === activeChannelId);
-      if (!target || !target.unread_count) return prev;
-      const next = prev.map((d) => (d.id === activeChannelId ? { ...d, unread_count: 0 } : d));
-      onDMsUpdated?.(next);
-      return next;
-    });
+    const isTabVisible = typeof document === "undefined" || document.visibilityState === "visible";
+    if (isTabVisible) {
+      api.markChannelRead(activeChannelId).catch(() => {});
+      setDms((prev) => {
+        const target = prev.find((d) => d.id === activeChannelId);
+        if (!target || !target.unread_count) return prev;
+        const next = prev.map((d) => (d.id === activeChannelId ? { ...d, unread_count: 0 } : d));
+        onDMsUpdated?.(next);
+        return next;
+      });
+    }
     api
       .listMessages(activeChannelId)
       .then((res) => {
         setMessages(res.messages);
         setHasMoreOlder(res.messages.length >= 100);
+        if (res.read_receipts && res.read_receipts.length > 0) {
+          setDmReadReceiptsByChannel((prev) => ({
+            ...prev,
+            [activeChannelId]: mergeReadReceiptsIntoMap(prev[activeChannelId], res.read_receipts, currentUser.id),
+          }));
+        }
         if (!pendingJumpRef.current) {
           setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
         }
@@ -604,6 +637,31 @@ export function ChatHub({
       .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeChannelId]);
+
+  // Mark active DM read when user returns to a previously backgrounded browser tab
+  useEffect(() => {
+    if (!activeChannelId || typeof document === "undefined") return;
+    const isCurrentDM = dms.some((d) => d.id === activeChannelId);
+    if (!isCurrentDM) return;
+    const handleReturnVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      api.markChannelRead(activeChannelId).catch(() => {});
+      setDms((prev) => {
+        const target = prev.find((d) => d.id === activeChannelId);
+        if (!target || !target.unread_count) return prev;
+        const next = prev.map((d) => (d.id === activeChannelId ? { ...d, unread_count: 0 } : d));
+        onDMsUpdated?.(next);
+        return next;
+      });
+    };
+    document.addEventListener("visibilitychange", handleReturnVisible);
+    window.addEventListener("focus", handleReturnVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", handleReturnVisible);
+      window.removeEventListener("focus", handleReturnVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeChannelId, dms.length]);
 
   useEffect(() => {
     if (!jumpToMessageRequest) return;
@@ -735,7 +793,8 @@ export function ChatHub({
           return next;
         });
       }
-      if (isCurrentDM && !isFromSelf) {
+      const isVisibleNow = typeof document === "undefined" || document.visibilityState === "visible";
+      if (isCurrentDM && !isFromSelf && isVisibleNow) {
         api.markChannelRead(msg.channel_id).catch(() => {});
       }
       setDms((prev) => {
@@ -754,14 +813,43 @@ export function ChatHub({
           ...existing,
           last_message_body: msg.body,
           last_message_author: msg.author_name,
+          last_message_author_id: msg.author_id || null,
           last_message_at: msg.created_at,
           unread_count:
-            isCurrentDM || isFromSelf ? 0 : (existing.unread_count || 0) + 1,
+            (isCurrentDM && isVisibleNow) || isFromSelf ? 0 : (existing.unread_count || 0) + 1,
         };
         const next = [updated, ...prev.filter((d) => d.id !== msg.channel_id)];
         onDMsUpdated?.(next);
         return next;
       });
+    } else if (ev.type === "dm.read" && ev.payload) {
+      const p = ev.payload as { channel_id: string; user_id: string; last_read_at: string };
+      if (p.channel_id && p.user_id && p.last_read_at) {
+        if (p.user_id !== currentUser.id) {
+          setDmReadReceiptsByChannel((prev) => ({
+            ...prev,
+            [p.channel_id]: {
+              ...(prev[p.channel_id] || {}),
+              [p.user_id]: p.last_read_at,
+            },
+          }));
+        }
+        setDms((prev) => {
+          const next = prev.map((d) => {
+            if (d.id !== p.channel_id) return d;
+            if (p.user_id === currentUser.id) {
+              return { ...d, unread_count: 0 };
+            }
+            const cur = d.read_receipts || [];
+            const nextReceipts = cur.some((r) => r.user_id === p.user_id)
+              ? cur.map((r) => (r.user_id === p.user_id ? { ...r, last_read_at: p.last_read_at } : r))
+              : [...cur, { user_id: p.user_id, last_read_at: p.last_read_at }];
+            return { ...d, read_receipts: nextReceipts };
+          });
+          onDMsUpdated?.(next);
+          return next;
+        });
+      }
     } else if (ev.type === "dm.typing" && ev.payload) {
       const p = ev.payload as {
         channel_id?: string;
@@ -2059,11 +2147,17 @@ export function ChatHub({
                 })
                 .map((dm) => {
                   const otherIds = (dm.dm_user_ids || []).filter((id) => id !== currentUser.id);
+                  const isGroupDM = otherIds.length > 1;
+                  const peer = !isGroupDM && otherIds[0] ? userMap.get(otherIds[0]) : undefined;
                   const isOnline = otherIds.some((id) => onlineUserIds.has(id));
                   const unread = dm.unread_count || 0;
                   const label = dmLabel(dm);
                   const dmTypers = Object.values(typingByChannel[dm.id] || {});
-                  const isGroupDM = otherIds.length > 1;
+                  const { lastFromSelf, isLastSeen } = resolveDMPreviewReceipt(
+                    dm,
+                    currentUser.id,
+                    dmReadReceiptsByChannel[dm.id]
+                  );
                   return (
                     <button
                       key={dm.id}
@@ -2076,16 +2170,15 @@ export function ChatHub({
                             : "text-zinc-300 hover:bg-zinc-800/50 hover:text-zinc-100"
                       }`}
                     >
-                      <span className="relative shrink-0">
-                        <span className="w-7 h-7 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-[10px] font-semibold text-zinc-200">
-                          {label.slice(0, 2).toUpperCase()}
-                        </span>
-                        <span
-                          className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-zinc-900 ${
-                            isOnline ? "bg-emerald-500" : "bg-zinc-600"
-                          }`}
-                        />
-                      </span>
+                      <PersonalizedAvatar
+                        user={peer}
+                        nameFallback={label}
+                        sizeClass="w-7 h-7"
+                        textSizeClass="text-[10px]"
+                        onlineOverride={isOnline}
+                        showStatusDot
+                        showBadge={false}
+                      />
                       <span className="flex-1 min-w-0">
                         <span className="flex items-center justify-between gap-1.5">
                           <span className="truncate">{label}</span>
@@ -2102,9 +2195,24 @@ export function ChatHub({
                               : "typing..."}
                           </span>
                         ) : dm.last_message_body ? (
-                          <span className="block text-[11px] text-zinc-400 truncate mt-0.5 font-normal">
-                            {dm.last_message_author ? `${dm.last_message_author}: ` : ""}
-                            {dm.last_message_body}
+                          <span className="flex items-center gap-1 text-[11px] text-zinc-400 truncate mt-0.5 font-normal">
+                            {lastFromSelf && (
+                              <span
+                                title={isLastSeen ? "Seen" : "Delivered"}
+                                className={`shrink-0 ${isLastSeen ? "text-sky-400" : "text-zinc-500"}`}
+                              >
+                                {isLastSeen ? (
+                                  <CheckCheck className="w-3 h-3 inline" />
+                                ) : (
+                                  <Check className="w-3 h-3 inline" />
+                                )}
+                              </span>
+                            )}
+                            <span className="truncate">
+                              {lastFromSelf
+                                ? `You: ${dm.last_message_body}`
+                                : `${dm.last_message_author ? `${dm.last_message_author}: ` : ""}${dm.last_message_body}`}
+                            </span>
                           </span>
                         ) : null}
                       </span>
@@ -2219,6 +2327,8 @@ export function ChatHub({
                 const is1on1 = isDM && otherIds.length <= 1;
                 const peer = is1on1 && otherIds[0] ? userMap.get(otherIds[0]) : undefined;
                 const peerOnline = is1on1 && otherIds[0] ? onlineUserIds.has(otherIds[0]) : false;
+                const peerEffectiveStatus = resolveEffectiveStatus(peer?.status, peerOnline);
+                const peerStatusMeta = getStatusMeta(peerEffectiveStatus, peer?.presence_settings);
                 const dmOnlineCount = otherIds.filter((id) => onlineUserIds.has(id)).length;
                 const label = isDM ? dmLabel(activeChannel) : activeChannel.name;
                 return (
@@ -2282,14 +2392,29 @@ export function ChatHub({
                           </span>
                         </p>
                       ) : isDM ? (
-                        <p className={`text-xs leading-tight mt-0.5 ${peerOnline ? "text-emerald-400" : "text-zinc-400"}`}>
-                          {is1on1
-                            ? peerOnline
-                              ? `online · ${peer ? formatSpecialTag(peer) : ""}`
-                              : peer
-                                ? formatSpecialTag(peer)
-                                : "direct conversation"
-                            : `${otherIds.length + 1} members · ${dmOnlineCount} online`}
+                        <p
+                          style={is1on1 && peer ? { color: peerStatusMeta.hexColor } : undefined}
+                          className={`text-xs leading-tight mt-0.5 inline-flex items-center gap-1.5 ${
+                            !is1on1 ? "text-zinc-400" : ""
+                          }`}
+                        >
+                          {is1on1 && peer ? (
+                            <>
+                              <StatusIndicatorGlyph
+                                status={peerEffectiveStatus}
+                                settings={peer.presence_settings}
+                                sizeClass="w-2.5 h-2.5"
+                              />
+                              <span>
+                                {peerStatusMeta.label} · {formatSpecialTag(peer)}
+                                {peer.custom_status ? ` · ${peer.custom_status}` : ""}
+                              </span>
+                            </>
+                          ) : (
+                            <span>
+                              {otherIds.length + 1} members · {dmOnlineCount} online
+                            </span>
+                          )}
                         </p>
                       ) : activeChannel.topic ? (
                         <p className="text-xs text-zinc-400 truncate leading-tight mt-0.5">
@@ -2547,6 +2672,8 @@ export function ChatHub({
                               nameFallback={m.author_name}
                               sizeClass="w-7 h-7"
                               textSizeClass="text-[10px]"
+                              onlineOverride={authorUser ? onlineUserIds.has(authorUser.id) : undefined}
+                              showStatusDot
                               showBadge={false}
                             />
                           </button>
@@ -2632,15 +2759,65 @@ export function ChatHub({
                           </>
                         )}
 
-                        <div
-                          className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${
-                            isMine ? "text-emerald-200/80" : "text-zinc-400"
-                          }`}
-                          title={new Date(m.created_at).toLocaleString()}
-                        >
-                          {m.edited_at && <span>edited</span>}
-                          <span>{formatMessageTime(m.created_at)}</span>
-                        </div>
+                        {(() => {
+                          const isDMChannel = activeChannel.kind === "dm";
+                          const dmPeerIds = isDMChannel
+                            ? (activeChannel.dm_user_ids || []).filter((id) => id !== currentUser.id)
+                            : [];
+                          const { isSeen, readers, latestSeenAt } =
+                            isMine && isDMChannel
+                              ? resolveMessageReadReceipt({
+                                  messageCreatedAt: m.created_at,
+                                  peerIds: dmPeerIds,
+                                  readByUser: dmReadReceiptsByChannel[activeChannelId],
+                                  fallbackReceipts: activeChannel.read_receipts,
+                                  userMap,
+                                })
+                              : { isSeen: false, readers: [], latestSeenAt: "" };
+                          const isLastOutgoingMsg =
+                            isMine &&
+                            isDMChannel &&
+                            findLastOutgoingMessageIndex(messages, currentUser.id) === idx;
+
+                          return (
+                            <>
+                              <div
+                                className={`mt-1 flex items-center justify-end gap-1.5 text-[10px] ${
+                                  isMine ? "text-emerald-200/80" : "text-zinc-400"
+                                }`}
+                                title={new Date(m.created_at).toLocaleString()}
+                              >
+                                {m.edited_at && <span>edited</span>}
+                                <span>{formatMessageTime(m.created_at)}</span>
+                                {isMine && isDMChannel && (
+                                  <span
+                                    title={
+                                      isSeen
+                                        ? dmPeerIds.length <= 1
+                                          ? `Seen at ${formatMessageTime(latestSeenAt)}`
+                                          : `Seen by ${readers.map((s) => s.displayName).join(", ")}`
+                                        : "Delivered"
+                                    }
+                                    className={isSeen ? "text-sky-300" : "text-emerald-200/65"}
+                                  >
+                                    {isSeen ? (
+                                      <CheckCheck className="w-3.5 h-3.5 inline" />
+                                    ) : (
+                                      <Check className="w-3 h-3 inline" />
+                                    )}
+                                  </span>
+                                )}
+                              </div>
+                              {isLastOutgoingMsg && isSeen && (
+                                <p className="mt-0.5 text-right text-[10px] font-medium text-sky-300/90">
+                                  {dmPeerIds.length <= 1
+                                    ? `Seen ${formatMessageTime(latestSeenAt)}`
+                                    : `Seen by ${readers.map((s) => s.displayName.split(" ")[0]).join(", ")}`}
+                                </p>
+                              )}
+                            </>
+                          );
+                        })()}
                       </div>
 
                       {!isMine && hoverActions}

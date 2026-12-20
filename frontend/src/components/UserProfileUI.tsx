@@ -131,6 +131,60 @@ export const STATUS_OPTIONS: {
   },
 ];
 
+export function StatusIndicatorGlyph({
+  status,
+  settings,
+  sizeClass = "w-3 h-3",
+}: {
+  status?: UserSummary["status"] | string;
+  settings?: Partial<PresenceSettings>;
+  sizeClass?: string;
+}) {
+  const effective = resolveEffectiveStatus(status);
+  const hex = resolveStatusHexColor(effective, settings);
+  return (
+    <svg viewBox="0 0 16 16" className={`${sizeClass} shrink-0`} aria-hidden="true">
+      {effective === "online" && (
+        <>
+          <circle cx="8" cy="8" r="6.5" fill={hex} />
+          <circle cx="6.2" cy="6.2" r="1.8" fill="#ffffff" fillOpacity="0.35" />
+        </>
+      )}
+      {effective === "idle" && (
+        <>
+          <circle cx="8" cy="8" r="7" fill="#09090b" />
+          <path
+            d="M11.8 10.7A5.6 5.6 0 0 1 5.3 4.2a5.7 5.7 0 1 0 6.5 6.5Z"
+            fill={hex}
+          />
+        </>
+      )}
+      {effective === "dnd" && (
+        <>
+          <circle cx="8" cy="8" r="6.5" fill={hex} />
+          <rect x="3.5" y="6.6" width="9" height="2.8" rx="1.4" fill="#09090b" />
+        </>
+      )}
+      {effective === "offline" && (
+        <circle cx="8" cy="8" r="4.9" fill="#09090b" stroke={hex} strokeWidth="2.8" />
+      )}
+    </svg>
+  );
+}
+
+function resolveIndicatorContainerClass(sizeClass: string): string {
+  if (/\bw-(16|20|24)\b/.test(sizeClass)) {
+    return "-bottom-0.5 -right-0.5 w-5 h-5 p-[2px]";
+  }
+  if (/\bw-(11|12|14)\b/.test(sizeClass)) {
+    return "-bottom-0.5 -right-0.5 w-4 h-4 p-[1.5px]";
+  }
+  if (/\bw-(8|9|10)\b/.test(sizeClass)) {
+    return "-bottom-0.5 -right-0.5 w-3.5 h-3.5 p-[1.5px]";
+  }
+  return "-bottom-0.5 -right-0.5 w-3 h-3 p-[1px]";
+}
+
 export function getStatusMeta(status?: string, settings?: Partial<PresenceSettings>) {
   const base = STATUS_OPTIONS.find((opt) => opt.value === status) || STATUS_OPTIONS[3];
   return {
@@ -217,31 +271,44 @@ export function PersonalizedAvatar({
 
   const isConsideredActive = statusKey === "online";
   const isBusy = statusKey === "dnd";
+  const isIdle = statusKey === "idle";
+  const isOffline = statusKey === "offline";
   const ringHex = isConsideredActive
     ? resolveActiveInactiveHex(true, settings, accent)
     : isBusy
       ? statusMeta.hexColor
-      : resolveActiveInactiveHex(false, settings, accent);
+      : isOffline
+        ? settings.offline_color || "#71717a"
+        : resolveActiveInactiveHex(false, settings, accent);
 
   const avatarFrameStyle: React.CSSProperties = {};
   if (isConsideredActive || isBusy) {
     if (settings.active_ring_style === "glow") {
       avatarFrameStyle.borderColor = ringHex;
-      avatarFrameStyle.boxShadow = `0 0 0 2px ${ringHex}40, 0 0 12px ${ringHex}55`;
+      avatarFrameStyle.boxShadow = `0 0 0 2px ${ringHex}45, 0 0 12px ${ringHex}66`;
     } else if (settings.active_ring_style === "solid") {
       avatarFrameStyle.borderColor = ringHex;
       avatarFrameStyle.boxShadow = `0 0 0 1.5px ${ringHex}`;
     } else if (settings.active_ring_style === "pulse") {
       avatarFrameStyle.borderColor = ringHex;
     } else {
-      avatarFrameStyle.borderColor = `${accent}88`;
+      avatarFrameStyle.borderColor = ringHex;
     }
+  } else if (isIdle) {
+    avatarFrameStyle.borderColor = `${ringHex}aa`;
   } else {
-    avatarFrameStyle.borderColor = `${ringHex}88`;
+    avatarFrameStyle.borderColor = `${ringHex}66`;
   }
 
+  const stateDimClass = isOffline
+    ? "opacity-55 grayscale-[50%]"
+    : isIdle
+      ? "opacity-85 grayscale-[15%]"
+      : "";
+  const indicatorBoxClass = resolveIndicatorContainerClass(sizeClass);
+
   return (
-    <span className={`relative inline-flex shrink-0 ${statusKey === "offline" ? "opacity-80" : ""}`}>
+    <span className={`relative inline-flex shrink-0 ${stateDimClass}`}>
       {(isConsideredActive || isBusy) && settings.active_ring_style === "pulse" && (
         <span
           aria-hidden="true"
@@ -261,7 +328,7 @@ export function PersonalizedAvatar({
       ) : (
         <span
           style={{
-            backgroundColor: isConsideredActive || isBusy ? `${accent}2b` : `${ringHex}18`,
+            backgroundColor: isConsideredActive || isBusy ? `${accent}33` : `${ringHex}18`,
             ...avatarFrameStyle,
           }}
           className={`${sizeClass} rounded-full border-2 flex items-center justify-center ${textSizeClass} font-semibold text-zinc-100 transition-all`}
@@ -282,10 +349,12 @@ export function PersonalizedAvatar({
 
       {showStatusDot && (
         <span
-          title={statusMeta.label}
-          style={{ backgroundColor: statusMeta.hexColor }}
-          className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-zinc-950"
-        />
+          title={`${statusMeta.label} (${isConsideredActive ? "Active" : isIdle ? "Inactive" : isBusy ? "Busy" : "Offline"})`}
+          aria-label={statusMeta.label}
+          className={`absolute rounded-full bg-zinc-950 shadow-sm flex items-center justify-center ${indicatorBoxClass}`}
+        >
+          <StatusIndicatorGlyph status={statusKey} settings={settings} sizeClass="w-full h-full" />
+        </span>
       )}
     </span>
   );
@@ -312,8 +381,9 @@ export function UserProfileCardModal({
 }: UserProfileCardModalProps) {
   const banner = targetUser.banner_color || "#1e1b4b";
   const accent = targetUser.accent_color || "#6366f1";
+  const effectiveStatus = resolveEffectiveStatus(targetUser.status, isOnline);
   const effectiveStatusMeta = getStatusMeta(
-    resolveEffectiveStatus(targetUser.status, isOnline),
+    effectiveStatus,
     targetUser.presence_settings
   );
   const autoBadge = formatStatusSourceLabel(targetUser.status_source);
@@ -407,9 +477,10 @@ export function UserProfileCardModal({
                   style={{ borderColor: `${effectiveStatusMeta.hexColor}55` }}
                   className="inline-flex items-center gap-1.5 rounded-md border bg-zinc-900/90 px-1.5 py-0.5 text-[10px] font-medium text-zinc-200"
                 >
-                  <span
-                    style={{ backgroundColor: effectiveStatusMeta.hexColor }}
-                    className="w-1.5 h-1.5 rounded-full"
+                  <StatusIndicatorGlyph
+                    status={effectiveStatus}
+                    settings={targetUser.presence_settings}
+                    sizeClass="w-2.5 h-2.5"
                   />
                   {effectiveStatusMeta.label}
                 </span>

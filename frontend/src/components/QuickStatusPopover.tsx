@@ -12,7 +12,12 @@ import {
 } from "@/lib/presenceEngine";
 import type { UserSummary } from "@/lib/types";
 import { RoleBadge, RoleIdentityIcon } from "./IdentityBadges";
-import { PersonalizedAvatar, STATUS_OPTIONS, SpecialTagCopyButton } from "./UserProfileUI";
+import {
+  PersonalizedAvatar,
+  STATUS_OPTIONS,
+  SpecialTagCopyButton,
+  StatusIndicatorGlyph,
+} from "./UserProfileUI";
 
 const QUICK_STATUS_PRESETS = ["Working on Q4 launch", "In deep work", "In a meeting", "Be right back"];
 
@@ -258,10 +263,7 @@ export function QuickStatusPopover({
                 }`}
               >
                 <span className="flex items-center gap-2.5 min-w-0">
-                  <span
-                    style={{ backgroundColor: dotHex }}
-                    className="w-3 h-3 rounded-full shrink-0"
-                  />
+                  <StatusIndicatorGlyph status={opt.value} settings={settings} sizeClass="w-3.5 h-3.5" />
                   <span className="min-w-0">
                     <span className="block text-xs font-medium leading-tight">{opt.label}</span>
                     <span className="block text-[11px] text-zinc-400 truncate mt-0.5">{opt.description}</span>

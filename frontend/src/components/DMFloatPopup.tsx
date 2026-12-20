@@ -1,10 +1,21 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Maximize2, Minus, PhoneCall, Send, X } from "lucide-react";
+import { Check, CheckCheck, Maximize2, Minus, PhoneCall, Send, X } from "lucide-react";
 import { api } from "@/lib/api";
+import {
+  findLastOutgoingMessageIndex,
+  mergeReadReceiptsIntoMap,
+  resolveMessageReadReceipt,
+} from "@/lib/dmReadReceipts";
 import type { ChannelDTO, MessageDTO, UserSummary } from "@/lib/types";
-import { PersonalizedAvatar, formatSpecialTag } from "./UserProfileUI";
+import {
+  PersonalizedAvatar,
+  StatusIndicatorGlyph,
+  formatSpecialTag,
+  getStatusMeta,
+  resolveEffectiveStatus,
+} from "./UserProfileUI";
 
 interface DMFloatPopupProps {
   channel: ChannelDTO;
@@ -56,6 +67,7 @@ export function DMFloatPopup({
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [typers, setTypers] = useState<Record<string, PopupTyper>>({});
+  const [readByUsers, setReadByUsers] = useState<Record<string, string>>({});
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -64,35 +76,47 @@ export function DMFloatPopup({
   const is1on1 = otherIds.length <= 1;
   const peer = is1on1 && otherIds[0] ? userMap.get(otherIds[0]) : undefined;
   const peerOnline = otherIds.some((id) => onlineUserIds.has(id));
+  const peerEffectiveStatus = resolveEffectiveStatus(peer?.status, peerOnline);
+  const peerStatusMeta = getStatusMeta(peerEffectiveStatus, peer?.presence_settings);
   const title =
     channel.name && channel.name !== "Direct Message"
       ? channel.name
       : otherIds.map((id) => userMap.get(id)?.display_name || "Teammate").join(", ") || "Saved Notes";
 
+  function isTabVisible(): boolean {
+    return typeof document === "undefined" || document.visibilityState === "visible";
+  }
+
+  function markReadIfVisible() {
+    if (minimized || !isTabVisible()) return;
+    api.markChannelRead(channel.id).catch(() => {});
+    onDMRead?.(channel.id);
+  }
+
   useEffect(() => {
     wsEvents.subscribe(channel.id);
     setLoading(true);
     setTypers({});
+    setReadByUsers(mergeReadReceiptsIntoMap(undefined, channel.read_receipts, currentUser.id));
     api
       .listMessages(channel.id)
       .then((res) => {
         setMessages(res.messages);
+        if (res.read_receipts) {
+          setReadByUsers((prev) => mergeReadReceiptsIntoMap(prev, res.read_receipts, currentUser.id));
+        }
         setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "auto" }), 30);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
 
-    if (!minimized) {
-      api.markChannelRead(channel.id).catch(() => {});
-      onDMRead?.(channel.id);
-    }
+    markReadIfVisible();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [channel.id]);
 
   useEffect(() => {
     if (!minimized) {
-      api.markChannelRead(channel.id).catch(() => {});
-      onDMRead?.(channel.id);
+      markReadIfVisible();
       setTimeout(() => {
         bottomRef.current?.scrollIntoView({ behavior: "auto" });
         inputRef.current?.focus();
@@ -100,6 +124,20 @@ export function DMFloatPopup({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [minimized]);
+
+  useEffect(() => {
+    if (minimized || typeof document === "undefined") return;
+    const onFocusOrVisible = () => {
+      markReadIfVisible();
+    };
+    document.addEventListener("visibilitychange", onFocusOrVisible);
+    window.addEventListener("focus", onFocusOrVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onFocusOrVisible);
+      window.removeEventListener("focus", onFocusOrVisible);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channel.id, minimized]);
 
   useEffect(() => {
     const ev = wsEvents.lastEvent;
@@ -122,10 +160,14 @@ export function DMFloatPopup({
       }
       setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
       if (!minimized && msg.author_id !== currentUser.id) {
-        api.markChannelRead(channel.id).catch(() => {});
-        onDMRead?.(channel.id);
+        markReadIfVisible();
       }
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 40);
+    } else if (ev.type === "dm.read" && ev.payload) {
+      const p = ev.payload as { channel_id: string; user_id: string; last_read_at: string };
+      if (p.channel_id === channel.id && p.user_id && p.user_id !== currentUser.id && p.last_read_at) {
+        setReadByUsers((prev) => ({ ...prev, [p.user_id]: p.last_read_at }));
+      }
     } else if (ev.type === "message.deleted" && ev.channel_id === channel.id && ev.payload) {
       const p = ev.payload as { id: string };
       setMessages((prev) => prev.filter((m) => m.id !== p.id));
@@ -231,8 +273,26 @@ export function DMFloatPopup({
                 </span>
               </p>
             ) : (
-              <p className={`text-[11px] truncate ${peerOnline ? "text-emerald-400" : "text-zinc-400"}`}>
-                {is1on1 ? (peerOnline ? `online · ${peer ? formatSpecialTag(peer) : ""}` : peer ? formatSpecialTag(peer) : "DM") : `${otherIds.length + 1} members`}
+              <p
+                style={is1on1 && peer ? { color: peerStatusMeta.hexColor } : undefined}
+                className={`text-[11px] truncate inline-flex items-center gap-1.5 ${
+                  !is1on1 && peerOnline ? "text-emerald-400" : !is1on1 ? "text-zinc-400" : ""
+                }`}
+              >
+                {is1on1 && peer ? (
+                  <>
+                    <StatusIndicatorGlyph
+                      status={peerEffectiveStatus}
+                      settings={peer.presence_settings}
+                      sizeClass="w-2.5 h-2.5"
+                    />
+                    <span className="truncate">
+                      {peerStatusMeta.label} · {formatSpecialTag(peer)}
+                    </span>
+                  </>
+                ) : (
+                  <span>{`${otherIds.length + 1} members`}</span>
+                )}
               </p>
             )}
           </div>
@@ -286,32 +346,68 @@ export function DMFloatPopup({
                 Say hi to {title}!
               </p>
             )}
-            {messages.map((m) => {
-              const isMine = m.author_id === currentUser.id;
-              return (
-                <div key={m.id} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
-                  <div
-                    className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-[13.5px] border ${
-                      isMine
-                        ? "bg-[#064e3b] border-emerald-500/30 text-white rounded-tr-sm"
-                        : "bg-[#141418] border-zinc-800 text-zinc-100 rounded-tl-sm"
-                    }`}
-                  >
-                    {!isMine && !is1on1 && (
-                      <p className="text-[11px] font-semibold text-sky-300 mb-0.5">{m.author_name}</p>
-                    )}
-                    <p className="whitespace-pre-wrap break-words leading-relaxed">{m.body}</p>
-                    <p
-                      className={`text-[10px] text-right mt-0.5 ${
-                        isMine ? "text-emerald-200/80" : "text-zinc-400"
+            {(() => {
+              const lastOutgoingIdx = findLastOutgoingMessageIndex(messages, currentUser.id);
+              return messages.map((m, idx) => {
+                const isMine = m.author_id === currentUser.id;
+                const { isSeen, readers, latestSeenAt } = isMine
+                  ? resolveMessageReadReceipt({
+                      messageCreatedAt: m.created_at,
+                      peerIds: otherIds,
+                      readByUser: readByUsers,
+                      userMap,
+                    })
+                  : { isSeen: false, readers: [], latestSeenAt: "" };
+                return (
+                  <div key={m.id} className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}>
+                    <div
+                      className={`max-w-[82%] rounded-2xl px-3.5 py-2 text-[13.5px] border ${
+                        isMine
+                          ? "bg-[#064e3b] border-emerald-500/30 text-white rounded-tr-sm"
+                          : "bg-[#141418] border-zinc-800 text-zinc-100 rounded-tl-sm"
                       }`}
                     >
-                      {formatShortTime(m.created_at)}
-                    </p>
+                      {!isMine && !is1on1 && (
+                        <p className="text-[11px] font-semibold text-sky-300 mb-0.5">{m.author_name}</p>
+                      )}
+                      <p className="whitespace-pre-wrap break-words leading-relaxed">{m.body}</p>
+                      <p
+                        className={`text-[10px] text-right mt-0.5 inline-flex items-center justify-end gap-1 w-full ${
+                          isMine ? "text-emerald-200/80" : "text-zinc-400"
+                        }`}
+                      >
+                        <span>{formatShortTime(m.created_at)}</span>
+                        {isMine && (
+                          <span
+                            title={
+                              isSeen
+                                ? is1on1
+                                  ? `Seen at ${formatShortTime(latestSeenAt)}`
+                                  : `Seen by ${readers.map((r) => r.displayName).join(", ")}`
+                                : "Delivered"
+                            }
+                            className={isSeen ? "text-sky-300" : "text-emerald-200/60"}
+                          >
+                            {isSeen ? (
+                              <CheckCheck className="w-3.5 h-3.5 inline" />
+                            ) : (
+                              <Check className="w-3 h-3 inline" />
+                            )}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    {isMine && idx === lastOutgoingIdx && isSeen && (
+                      <span className="text-[10px] text-sky-300/90 mt-0.5 pr-1 font-medium">
+                        {is1on1
+                          ? `Seen ${formatShortTime(latestSeenAt)}`
+                          : `Seen by ${readers.length}/${otherIds.length}`}
+                      </span>
+                    )}
                   </div>
-                </div>
-              );
-            })}
+                );
+              });
+            })()}
 
             {activeTypers.length > 0 && (
               <div className="flex justify-start">

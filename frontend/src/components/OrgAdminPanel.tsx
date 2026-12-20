@@ -46,7 +46,7 @@ import {
 } from "@/lib/types";
 import { RoleBadge } from "./IdentityBadges";
 import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
-import { PersonalizedAvatar, formatSpecialTag } from "./UserProfileUI";
+import { PersonalizedAvatar, StatusIndicatorGlyph, formatSpecialTag, getStatusMeta } from "./UserProfileUI";
 
 const OWNER_ROLE_PRESETS = {
   admin: PERM.ADMINISTRATOR,
@@ -1637,11 +1637,21 @@ export function OrgAdminPanel({
                           user={u}
                           sizeClass="w-8 h-8"
                           textSizeClass="text-xs"
+                          showStatusDot
                           showBadge={false}
                         />
                         <div className="min-w-0">
                           <p className="font-semibold text-white truncate">{u.display_name}</p>
-                          <p className="font-mono text-indigo-300 text-xs">{formatSpecialTag(u)}</p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="font-mono text-indigo-300 text-xs">{formatSpecialTag(u)}</p>
+                            <span
+                              title={getStatusMeta(u.status, u.presence_settings).label}
+                              className="inline-flex items-center gap-1 text-[10px] text-zinc-400"
+                            >
+                              <StatusIndicatorGlyph status={u.status} settings={u.presence_settings} sizeClass="w-2.5 h-2.5" />
+                              <span>{getStatusMeta(u.status, u.presence_settings).label}</span>
+                            </span>
+                          </div>
                         </div>
                       </div>
                     </td>
