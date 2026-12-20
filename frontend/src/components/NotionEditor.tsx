@@ -36,19 +36,24 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { formatDocChecklistLine, getLinkedDocId, makeDocTaskTag } from "@/lib/notionTasks";
-import type { PageDTO, TaskDTO, TaskPriority, TaskStatus, TrashTaskDTO, UserSummary } from "@/lib/types";
+import type { PageAccessConfig } from "@/lib/pageAccess";
+import type { PageDTO, RoleDTO, TaskDTO, TaskPriority, TaskStatus, TrashTaskDTO, UserSummary } from "@/lib/types";
 import {
   InlineAssigneePicker,
   InlineDeadlinePicker,
   QuickNotionTaskBar,
 } from "./NotionTaskViews";
+import { PageAccessStatusStrip } from "./PageAccessEditor";
 import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
 import { normalizePageIconKey, PAGE_ICON_OPTIONS, PageIcon } from "./PageIcon";
 
 interface NotionEditorProps {
   groupId: string;
   page: PageDTO;
+  pages?: PageDTO[];
+  roles?: RoleDTO[];
   canEdit: boolean;
+  canConfigureAccess?: boolean;
   users?: UserSummary[];
   pageTasks?: TaskDTO[];
   canManageTasks?: boolean;
@@ -62,7 +67,10 @@ interface NotionEditorProps {
 export function NotionEditor({
   groupId,
   page,
+  pages = [],
+  roles = [],
   canEdit,
+  canConfigureAccess = false,
   users = [],
   pageTasks = [],
   canManageTasks = false,
@@ -316,6 +324,22 @@ export function NotionEditor({
     }
   }
 
+  async function handleSavePageAccess(next: PageAccessConfig) {
+    const res = await api.updatePage(groupId, page.id, {
+      parent_id: next.parentId,
+      clear_parent: !next.parentId,
+      access_scope: next.accessScope,
+      min_role_position: next.minRolePosition,
+      allowed_role_ids: next.allowedRoleIDs,
+      has_allowed_role_ids: true,
+      edit_scope: next.editScope,
+      edit_min_role_position: next.editMinRolePosition,
+      edit_role_ids: next.editRoleIDs,
+      has_edit_role_ids: true,
+    });
+    onUpdated(res.page);
+  }
+
   return (
     <div className="max-w-5xl mx-auto px-6 sm:px-10 py-8 sm:py-10">
       {error && (
@@ -362,19 +386,19 @@ export function NotionEditor({
         <div className="flex items-center gap-2.5 shrink-0">
           {dirty && !saving && <span className="text-[13px] text-amber-400 font-medium">Unsaved...</span>}
           {!dirty && savedAt && <span className="text-[13px] text-zinc-400">Saved {savedAt}</span>}
+          {onOpenCreate && (
+            <button
+              type="button"
+              onClick={onOpenCreate}
+              title="New Document, Excel Sheet, or Template"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
+            >
+              <Plus className="w-4 h-4" />
+              <span className="hidden sm:inline">New / Template</span>
+            </button>
+          )}
           {canEdit && (
             <>
-              {onOpenCreate && (
-                <button
-                  type="button"
-                  onClick={onOpenCreate}
-                  title="New Document, Excel Sheet, or Template"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span className="hidden sm:inline">New / Template</span>
-                </button>
-              )}
               <button
                 onClick={saveNow}
                 disabled={saving}
@@ -395,6 +419,15 @@ export function NotionEditor({
           )}
         </div>
       </div>
+
+      <PageAccessStatusStrip
+        page={page}
+        pages={pages}
+        roles={roles}
+        canEdit={canEdit}
+        canConfigureAccess={canConfigureAccess}
+        onSaveAccess={handleSavePageAccess}
+      />
 
       {canEdit && editor && (
         <div className="relative flex flex-wrap items-center gap-1.5 my-4 px-2.5 py-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 text-zinc-300">

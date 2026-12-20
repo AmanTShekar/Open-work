@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Calendar,
   Check,
   CheckCheck,
   CheckCircle2,
@@ -45,6 +46,7 @@ import {
   Send,
   Settings,
   Shield,
+  SlidersHorizontal,
   ThumbsUp,
   Trash2,
   Upload,
@@ -228,6 +230,7 @@ interface ChatHubProps {
   canManageChannels: boolean;
   canSendMessages: boolean;
   canAttachFiles?: boolean;
+  canEditDocs?: boolean;
   canVoiceConnect: boolean;
   activeVoiceChannelId: string | null;
   speakingUserIds?: string[];
@@ -235,10 +238,11 @@ interface ChatHubProps {
   onJoinVoice: (channel: ChannelDTO) => void;
   onActiveChannelChange?: (channel: ChannelDTO) => void;
   onDMsUpdated?: (dms: ChannelDTO[]) => void;
-  onOpenTasks?: () => void;
+  onOpenTasks?: (target?: "notion" | "jira") => void;
   onOpenMedia?: (taskId?: string) => void;
   onOpenGit?: () => void;
   onOpenPage?: (pageId: string) => void;
+  onCreatePage?: () => void;
   onOpenGlobalSearch?: () => void;
   onPopOutDM?: (channel: ChannelDTO) => void;
   onInspectProfile?: (userId: string) => void;
@@ -395,6 +399,7 @@ export function ChatHub({
   canManageChannels,
   canSendMessages,
   canAttachFiles = true,
+  canEditDocs = false,
   canVoiceConnect,
   activeVoiceChannelId,
   speakingUserIds = [],
@@ -406,6 +411,7 @@ export function ChatHub({
   onOpenMedia,
   onOpenGit,
   onOpenPage,
+  onCreatePage,
   onOpenGlobalSearch,
   onPopOutDM,
   onInspectProfile,
@@ -481,6 +487,41 @@ export function ChatHub({
     works: boolean;
     docs: boolean;
   }>({ channels: false, voice: false, works: false, docs: false });
+  const [showRailCustomizer, setShowRailCustomizer] = useState(false);
+  const [railPrefs, setRailPrefs] = useState<{
+    showWorks: boolean;
+    showDocs: boolean;
+    showShortcuts: boolean;
+    compact: boolean;
+  }>(() => {
+    const defaults = { showWorks: true, showDocs: true, showShortcuts: true, compact: false };
+    if (typeof window === "undefined") return defaults;
+    try {
+      const raw = window.localStorage.getItem(`ow_group_rail_prefs_${currentUser.id}`);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw) as Partial<typeof defaults>;
+      return {
+        showWorks: parsed.showWorks ?? true,
+        showDocs: parsed.showDocs ?? true,
+        showShortcuts: parsed.showShortcuts ?? true,
+        compact: parsed.compact ?? false,
+      };
+    } catch {
+      return defaults;
+    }
+  });
+
+  function updateRailPrefs(patch: Partial<typeof railPrefs>) {
+    setRailPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem(`ow_group_rail_prefs_${currentUser.id}`, JSON.stringify(next));
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  }
 
   // Create Channel modal
   const [showNewChannel, setShowNewChannel] = useState(false);
@@ -1800,9 +1841,84 @@ export function ChatHub({
           </button>
         </div>
         {mode === "group" && (
-          <>
+          <div className={railPrefs.compact ? "space-y-3" : "space-y-4"}>
+            {/* Sleek Header + Customizable Group Rail Controls */}
+            <div className="flex items-center justify-between px-2 pt-0.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Group Space
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowRailCustomizer((v) => !v)}
+                aria-expanded={showRailCustomizer}
+                title="Customize sections & layout"
+                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                  showRailCustomizer
+                    ? "bg-white text-zinc-950 font-semibold"
+                    : "text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100"
+                }`}
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>Customize</span>
+              </button>
+            </div>
+
+            {showRailCustomizer && (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/80 p-2.5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between px-1 pb-1 border-b border-zinc-800/80">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                    Visible Sections
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateRailPrefs({
+                        showWorks: true,
+                        showDocs: true,
+                        showShortcuts: true,
+                        compact: false,
+                      })
+                    }
+                    className="text-[10px] text-zinc-400 hover:text-white"
+                  >
+                    Reset
+                  </button>
+                </div>
+                {(
+                  [
+                    { key: "showWorks", label: "Active Works & Tasks" },
+                    { key: "showDocs", label: "Docs & Sheets" },
+                    { key: "showShortcuts", label: "Quick Tools (Files / Git)" },
+                    { key: "compact", label: "Compact spacing" },
+                  ] as const
+                ).map((item) => {
+                  const checked = railPrefs[item.key];
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => updateRailPrefs({ [item.key]: !checked })}
+                      className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-[11.5px] text-zinc-200 hover:bg-zinc-800 transition"
+                    >
+                      <span>{item.label}</span>
+                      <span
+                        className={`w-4 h-4 rounded border flex items-center justify-center ${
+                          checked
+                            ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-300"
+                            : "border-zinc-700 bg-zinc-950 text-transparent"
+                        }`}
+                      >
+                        <Check className="w-3 h-3" />
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Text Channels */}
             <div>
-              <div className="flex items-center justify-between px-2 mb-2">
+              <div className="flex items-center justify-between px-2 mb-1.5">
                 <button
                   type="button"
                   onClick={() => setRailSections((p) => ({ ...p, channels: !p.channels }))}
@@ -1831,7 +1947,7 @@ export function ChatHub({
                 )}
               </div>
               {!railSections.channels && (
-                <div className="space-y-1">
+                <div className="space-y-0.5">
                   {textChannels.map((ch) => (
                     <div
                       key={ch.id}
@@ -1839,10 +1955,10 @@ export function ChatHub({
                         e.preventDefault();
                         openChannelContextMenu(ch, e.clientX, e.clientY);
                       }}
-                      className={`group/ch flex items-center rounded-xl pr-1.5 transition ${
+                      className={`group/ch flex items-center rounded-xl pr-1 transition ${
                         ch.id === activeChannelId
-                          ? "bg-white/[0.11] text-white font-semibold border border-white/10"
-                          : "border border-transparent text-zinc-300 hover:bg-zinc-800/70 hover:text-white"
+                          ? "bg-white/[0.09] text-white font-semibold"
+                          : "text-zinc-300 hover:bg-zinc-800/65 hover:text-white"
                       }`}
                     >
                       <button
@@ -1852,12 +1968,14 @@ export function ChatHub({
                           setActiveChannelId(ch.id);
                           setMobileRailOpen(false);
                         }}
-                        className="flex-1 min-h-[36px] flex items-center gap-2.5 px-3 py-2 text-[13.5px] min-w-0 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        className={`flex-1 flex items-center gap-2.5 px-3 text-[13px] min-w-0 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                          railPrefs.compact ? "py-1.5" : "py-2"
+                        }`}
                       >
                         {ch.visibility === "private" ? (
-                          <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                          <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                         ) : (
-                          <Hash className="w-4 h-4 text-zinc-300 shrink-0" />
+                          <Hash className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
                         )}
                         <span className="truncate">{ch.name}</span>
                       </button>
@@ -1870,7 +1988,7 @@ export function ChatHub({
                         }}
                         title="Channel options (or right-click)"
                         aria-label={`${ch.name} options`}
-                        className="opacity-75 md:opacity-0 md:group-hover/ch:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-zinc-700/70 text-zinc-300 hover:text-white transition shrink-0"
+                        className="opacity-75 md:opacity-0 md:group-hover/ch:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-zinc-700/70 text-zinc-400 hover:text-white transition shrink-0"
                       >
                         <MoreVertical className="w-3.5 h-3.5" />
                       </button>
@@ -1880,9 +1998,9 @@ export function ChatHub({
               )}
             </div>
 
-            {/* Spacious Drop-In Voice & Video Rooms */}
+            {/* Clean Drop-In Voice & Video Rooms */}
             <div>
-              <div className="flex items-center justify-between px-2 mb-2">
+              <div className="flex items-center justify-between px-2 mb-1.5">
                 <button
                   type="button"
                   onClick={() => setRailSections((p) => ({ ...p, voice: !p.voice }))}
@@ -1911,7 +2029,7 @@ export function ChatHub({
                 )}
               </div>
               {!railSections.voice && (
-                <div className="space-y-2">
+                <div className="space-y-1">
                 {voiceChannels.map((vc) => {
                   const joined = activeVoiceChannelId === vc.id;
                   const roster = vc.voice_participants || [];
@@ -1922,18 +2040,14 @@ export function ChatHub({
                   return (
                     <div
                       key={vc.id}
-                      className={`rounded-xl border transition-colors ${
-                        joined || roster.length > 0
-                          ? "border-zinc-800 bg-zinc-950/60 p-1.5 space-y-1.5"
-                          : "border-transparent"
-                      }`}
+                      className={roster.length > 0 || joined ? "rounded-xl bg-zinc-900/55 p-1 space-y-1" : ""}
                     >
                       <div
                         onContextMenu={(e) => {
                           e.preventDefault();
                           openChannelContextMenu(vc, e.clientX, e.clientY);
                         }}
-                        className="group/vcrow flex items-center gap-0.5"
+                        className="group/vcrow flex items-center gap-0.5 pr-1 rounded-xl hover:bg-zinc-800/65 transition"
                       >
                       <button
                         type="button"
@@ -1948,23 +2062,17 @@ export function ChatHub({
                         onFocus={(e) => openVoicePreviewCard(vc, e.currentTarget)}
                         onBlur={scheduleCloseVoicePreview}
                         aria-label={`${vc.name} voice room, ${roster.length} active participant${roster.length === 1 ? "" : "s"}${vc.visibility === "private" ? ", private" : ""}. Right-click for room options`}
-                        className={`group/vc flex-1 min-w-0 flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 ${
-                          joined
-                            ? "bg-zinc-800/90 text-zinc-100 border border-zinc-700"
-                            : "border border-transparent text-zinc-200 hover:bg-zinc-800/80 hover:border-zinc-700/80 disabled:opacity-50"
-                        }`}
+                        className={`flex-1 min-w-0 flex items-center justify-between gap-2 rounded-xl px-3 text-[13px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 disabled:opacity-50 ${
+                          railPrefs.compact ? "py-1.5" : "py-2"
+                        } ${joined ? "bg-white/[0.09] text-white font-semibold" : "text-zinc-300 hover:text-white"}`}
                       >
                         <span className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 transition-transform duration-200 ${
-                              joined || roster.length > 0
-                                ? "bg-zinc-800 text-emerald-400 group-hover/vc:scale-105"
-                                : "bg-zinc-800/80 text-zinc-400 group-hover/vc:text-zinc-200 group-hover/vc:scale-105"
+                          <Volume2
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              joined || roster.length > 0 ? "text-emerald-400" : "text-zinc-400"
                             }`}
-                          >
-                            <Volume2 className="w-3.5 h-3.5" />
-                          </span>
-                          <span className="truncate font-medium">{vc.name}</span>
+                          />
+                          <span className="truncate">{vc.name}</span>
                         </span>
                         <span className="inline-flex items-center gap-1.5 shrink-0">
                           {vc.visibility === "private" && (
@@ -1973,21 +2081,22 @@ export function ChatHub({
                           {videoActiveCount > 0 && (
                             <Video className="w-3 h-3 text-indigo-400 shrink-0" aria-label={`${videoActiveCount} video or screen active`} />
                           )}
-                          <span
-                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${
-                              roster.length > 0
-                                ? activeSpeakingCount > 0
+                          {roster.length > 0 ? (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                activeSpeakingCount > 0
                                   ? "bg-cyan-500/15 text-cyan-200 border border-cyan-400/40"
                                   : "bg-zinc-800 text-zinc-200 border border-zinc-700"
-                                : "bg-zinc-800/80 text-zinc-400 border border-zinc-700/70 group-hover/vc:text-zinc-200"
-                            }`}
-                          >
-                            {activeSpeakingCount > 0 && (
-                              <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
-                            )}
-                            <Users className="w-2.5 h-2.5" />
-                            <span>{roster.length}</span>
-                          </span>
+                              }`}
+                            >
+                              {activeSpeakingCount > 0 && (
+                                <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
+                              )}
+                              <span>{roster.length}</span>
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-mono text-zinc-500">0</span>
+                          )}
                         </span>
                       </button>
                       <button
@@ -1999,7 +2108,7 @@ export function ChatHub({
                         }}
                         title="Voice room options (or right-click)"
                         aria-label={`${vc.name} options`}
-                        className="opacity-0 group-hover/vcrow:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition shrink-0"
+                        className="opacity-75 md:opacity-0 md:group-hover/vcrow:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-zinc-700/70 text-zinc-400 hover:text-white transition shrink-0"
                       >
                         <MoreVertical className="w-3.5 h-3.5" />
                       </button>
@@ -2025,116 +2134,210 @@ export function ChatHub({
               )}
             </div>
 
-            {/* Active Works & Workspace Shortcuts (replaces clustered DMs) */}
-            <div className="pt-2 border-t border-zinc-800/80 space-y-3">
-              <div>
-                <div className="flex items-center justify-between px-2 mb-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setRailSections((p) => ({ ...p, works: !p.works }))}
-                    aria-expanded={!railSections.works}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
-                  >
-                    {railSections.works ? (
-                      <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-                    )}
-                    <span>Active Works ({tasks.filter((t) => t.status !== "done").length})</span>
-                  </button>
-                  {onOpenTasks && (
-                    <button
-                      type="button"
-                      onClick={onOpenTasks}
-                      className="text-xs font-medium text-sky-400 hover:underline px-1"
-                    >
-                      Board
-                    </button>
-                  )}
-                </div>
-                {!railSections.works && (
-                  <div className="space-y-1">
-                    {tasks
-                      .filter((t) => t.status !== "done")
-                      .slice(0, 4)
-                      .map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => onOpenTasks?.()}
-                          className="w-full min-h-[34px] flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-[13px] text-left text-zinc-200 hover:bg-zinc-800/70 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
-                        >
-                          <span className="inline-flex items-center gap-2 min-w-0">
-                            <CheckSquare className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                            <span className="font-mono text-[11px] text-emerald-300 shrink-0">{t.code}</span>
-                            <span className="truncate">{t.title}</span>
-                          </span>
-                          <span className="text-[11px] text-zinc-400 shrink-0 capitalize">
-                            {t.status.replace("_", " ")}
-                          </span>
-                        </button>
-                      ))}
-                    {tasks.filter((t) => t.status !== "done").length === 0 && (
-                      <p className="px-2.5 text-xs text-zinc-400">No active tasks in this group.</p>
+            {/* Customizable Works, Docs & Workspace Quick Links */}
+            {(railPrefs.showWorks || railPrefs.showDocs || railPrefs.showShortcuts) && (
+              <div className="pt-2.5 border-t border-zinc-800/80 space-y-3.5">
+                {railPrefs.showWorks && (
+                  <div>
+                    <div className="flex items-center justify-between px-2 mb-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setRailSections((p) => ({ ...p, works: !p.works }))}
+                        aria-expanded={!railSections.works}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
+                      >
+                        {railSections.works ? (
+                          <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                        )}
+                        <span>Active Works ({tasks.filter((t) => t.status !== "done").length})</span>
+                      </button>
+                      {onOpenTasks && (
+                        <div className="inline-flex items-center gap-1 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() => onOpenTasks("notion")}
+                            className="rounded-md px-1.5 py-0.5 text-emerald-300 hover:bg-emerald-500/10 transition"
+                            title="Open Notion Tasks & Deadlines"
+                          >
+                            Tasks
+                          </button>
+                          <span className="text-zinc-700">/</span>
+                          <button
+                            type="button"
+                            onClick={() => onOpenTasks("jira")}
+                            className="rounded-md px-1.5 py-0.5 text-sky-300 hover:bg-sky-500/10 transition"
+                            title="Open Jira Board & Sprints"
+                          >
+                            Jira
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                    {!railSections.works && (
+                      <div className="space-y-0.5">
+                        {tasks
+                          .filter((t) => t.status !== "done")
+                          .slice(0, 4)
+                          .map((t) => (
+                            <button
+                              key={t.id}
+                              type="button"
+                              onClick={() =>
+                                onOpenTasks?.(
+                                  t.sprint_id || t.external_jira_key || t.issue_type !== "task"
+                                    ? "jira"
+                                    : "notion"
+                                )
+                              }
+                              className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 text-[12.5px] text-left text-zinc-300 hover:bg-zinc-800/65 hover:text-white transition ${
+                                railPrefs.compact ? "py-1.5" : "py-2"
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-2 min-w-0">
+                                <CheckSquare className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                                <span className="truncate">{t.title}</span>
+                              </span>
+                              <span className="font-mono text-[10px] text-zinc-400 shrink-0">
+                                {t.due_at
+                                  ? new Date(t.due_at).toLocaleDateString(undefined, {
+                                      month: "short",
+                                      day: "numeric",
+                                    })
+                                  : t.code}
+                              </span>
+                            </button>
+                          ))}
+                        {tasks.filter((t) => t.status !== "done").length === 0 && onOpenTasks && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenTasks("notion")}
+                            className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 transition flex items-center gap-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5 text-emerald-400" />
+                            <span>Assign task or set deadline</span>
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
-              </div>
 
-              <div>
-                <div className="flex items-center justify-between px-2 mb-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setRailSections((p) => ({ ...p, docs: !p.docs }))}
-                    aria-expanded={!railSections.docs}
-                    className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
-                  >
-                    {railSections.docs ? (
-                      <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
-                    ) : (
-                      <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
-                    )}
-                    <span>Docs &amp; Quick Links</span>
-                  </button>
-                </div>
-                {!railSections.docs && (
-                  <div className="space-y-1">
-                    {pages.slice(0, 4).map((pg) => (
+                {railPrefs.showDocs && (
+                  <div>
+                    <div className="flex items-center justify-between px-2 mb-1.5">
                       <button
-                        key={pg.id}
                         type="button"
-                        onClick={() => onOpenPage?.(pg.id)}
-                        className="w-full min-h-[34px] flex items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] text-left text-zinc-200 hover:bg-zinc-800/70 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
+                        onClick={() => setRailSections((p) => ({ ...p, docs: !p.docs }))}
+                        aria-expanded={!railSections.docs}
+                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
                       >
-                        <PageIcon icon={pg.icon} docType={pg.doc_type} className="w-4 h-4 shrink-0" />
-                        <span className="truncate">{pg.title}</span>
+                        {railSections.docs ? (
+                          <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                        )}
+                        <span>Docs &amp; Sheets ({pages.length})</span>
                       </button>
-                    ))}
-                    <div className="flex gap-2 pt-1.5">
-                      {onOpenMedia && (
+                      {canEditDocs && onCreatePage && (
                         <button
                           type="button"
-                          onClick={() => onOpenMedia("")}
-                          className="flex-1 min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-2 text-xs font-medium text-zinc-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
+                          onClick={onCreatePage}
+                          aria-label="Create new Document or Sheet"
+                          title="Create new Document or Sheet"
+                          className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
                         >
-                          <FolderOpen className="w-3.5 h-3.5 text-pink-400" /> Files
-                        </button>
-                      )}
-                      {onOpenGit && (
-                        <button
-                          type="button"
-                          onClick={onOpenGit}
-                          className="flex-1 min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-2 text-xs font-medium text-zinc-200 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75"
-                        >
-                          <GitBranch className="w-3.5 h-3.5 text-amber-400" /> Git
+                          <Plus className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </div>
+                    {!railSections.docs && (
+                      <div className="space-y-0.5">
+                        {pages.slice(0, 5).map((pg) => (
+                          <button
+                            key={pg.id}
+                            type="button"
+                            onClick={() => {
+                              onOpenPage?.(pg.id);
+                              setMobileRailOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between gap-2 rounded-xl px-2.5 text-[12.5px] text-left text-zinc-300 hover:bg-zinc-800/65 hover:text-white transition ${
+                              railPrefs.compact ? "py-1.5" : "py-2"
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-2 min-w-0">
+                              <PageIcon icon={pg.icon} docType={pg.doc_type} className="w-3.5 h-3.5 shrink-0" />
+                              <span className="truncate">{pg.title}</span>
+                            </span>
+                            {(pg.access_scope === "author_only" || pg.edit_scope === "author_only") ? (
+                              <Lock
+                                className="w-3 h-3 text-amber-400 shrink-0"
+                                aria-label="Author-only restriction"
+                              />
+                            ) : pg.access_scope === "role_level" || pg.edit_scope === "roles" ? (
+                              <Shield
+                                className="w-3 h-3 text-indigo-400 shrink-0"
+                                aria-label="Role-scoped access"
+                              />
+                            ) : null}
+                          </button>
+                        ))}
+                        {pages.length === 0 && canEditDocs && onCreatePage && (
+                          <button
+                            type="button"
+                            onClick={onCreatePage}
+                            className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 transition flex items-center gap-1.5"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Create Doc or Excel Sheet</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {railPrefs.showShortcuts && (
+                  <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                    {onOpenTasks && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenTasks("notion")}
+                        className="h-8 inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 px-2 text-[11px] font-medium text-zinc-200 transition"
+                        title="Open Team Calendar & Deadlines"
+                      >
+                        <Calendar className="w-3 h-3 text-emerald-400 shrink-0" />
+                        <span className="truncate">Calendar</span>
+                      </button>
+                    )}
+                    {onOpenMedia && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenMedia("")}
+                        className="h-8 inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 px-2 text-[11px] font-medium text-zinc-200 transition"
+                        title="Open Media & Files"
+                      >
+                        <FolderOpen className="w-3 h-3 text-pink-400 shrink-0" />
+                        <span className="truncate">Files</span>
+                      </button>
+                    )}
+                    {onOpenGit && (
+                      <button
+                        type="button"
+                        onClick={onOpenGit}
+                        className="h-8 inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 px-2 text-[11px] font-medium text-zinc-200 transition"
+                        title="Open Git & Repos"
+                      >
+                        <GitBranch className="w-3 h-3 text-amber-400 shrink-0" />
+                        <span className="truncate">Git</span>
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
-            </div>
-          </>
+            )}
+          </div>
         )}
 
         {/* Dedicated Direct Messages Section (only rendered in mode === "dm") */}

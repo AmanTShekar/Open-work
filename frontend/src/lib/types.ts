@@ -92,6 +92,9 @@ export interface MemberDTO {
   permissions: number;
 }
 
+export type PageAccessScope = "group" | "role_level" | "author_only";
+export type PageEditScope = "group" | "roles" | "author_only";
+
 export interface PageDTO {
   id: string;
   work_group_id: string;
@@ -101,6 +104,17 @@ export interface PageDTO {
   doc_type: "doc" | "sheet";
   content_json?: Record<string, unknown>;
   position: number;
+  created_by?: string | null;
+  author_username?: string;
+  author_name?: string;
+  access_scope?: PageAccessScope;
+  min_role_position?: number;
+  allowed_role_ids?: string[];
+  edit_scope?: PageEditScope;
+  edit_min_role_position?: number;
+  edit_role_ids?: string[];
+  can_edit?: boolean;
+  is_author?: boolean;
   updated_at: string;
   deleted_at?: string | null;
 }

@@ -199,6 +199,20 @@ func (e *Env) GlobalSearch(c *fiber.Ctx) error {
 			WHERE wg.archived_at IS NULL AND p.deleted_at IS NULL
 			  AND ((`+effectiveGroupPermSQL+` & ($4::bigint | $6::bigint)) <> 0)
 			  AND (
+				p.created_by = $1
+				OR (
+					(p.access_scope <> 'author_only' OR $2 = TRUE)
+					AND (
+						$2 = TRUE
+						OR (`+effectiveGroupPermSQL+` & $4::bigint) <> 0
+						OR (
+							(p.min_role_position <= 0 OR COALESCE(r.position, 0) >= p.min_role_position)
+							AND (jsonb_array_length(p.allowed_role_ids) = 0 OR (r.id IS NOT NULL AND p.allowed_role_ids ? r.id::text))
+						)
+					)
+				)
+			  )
+			  AND (
 				(setweight(to_tsvector('english', coalesce(p.title, '')), 'A') ||
 				 setweight(to_tsvector('english', coalesce(ow_extract_page_text(p.content_json), '')), 'B')) @@ tsq.q
 				OR p.title ILIKE $3

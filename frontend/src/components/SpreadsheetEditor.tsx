@@ -7,7 +7,9 @@ import "@fortune-sheet/react/dist/index.css";
 import type ExcelJS from "exceljs";
 import { Download, FileSpreadsheet, Plus, Save, Trash2, Upload } from "lucide-react";
 import { api } from "@/lib/api";
-import type { PageDTO } from "@/lib/types";
+import type { PageAccessConfig } from "@/lib/pageAccess";
+import type { PageDTO, RoleDTO } from "@/lib/types";
+import { PageAccessStatusStrip } from "./PageAccessEditor";
 import { normalizePageIconKey, PageIcon } from "./PageIcon";
 
 const Workbook = dynamic(
@@ -18,7 +20,10 @@ const Workbook = dynamic(
 interface SpreadsheetEditorProps {
   groupId: string;
   page: PageDTO;
+  pages?: PageDTO[];
+  roles?: RoleDTO[];
   canEdit: boolean;
+  canConfigureAccess?: boolean;
   onUpdated: (page: PageDTO) => void;
   onTrashed: (pageId: string) => void;
   onOpenCreate?: () => void;
@@ -108,7 +113,17 @@ function parseCSV(text: string): string[][] {
   return rows;
 }
 
-export function SpreadsheetEditor({ groupId, page, canEdit, onUpdated, onTrashed, onOpenCreate }: SpreadsheetEditorProps) {
+export function SpreadsheetEditor({
+  groupId,
+  page,
+  pages = [],
+  roles = [],
+  canEdit,
+  canConfigureAccess = false,
+  onUpdated,
+  onTrashed,
+  onOpenCreate,
+}: SpreadsheetEditorProps) {
   const workbookRef = useRef<WorkbookInstance | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadedPageIdRef = useRef<string>("");
@@ -377,6 +392,22 @@ export function SpreadsheetEditor({ groupId, page, canEdit, onUpdated, onTrashed
     onTrashed(page.id);
   }
 
+  async function handleSavePageAccess(next: PageAccessConfig) {
+    const res = await api.updatePage(groupId, page.id, {
+      parent_id: next.parentId,
+      clear_parent: !next.parentId,
+      access_scope: next.accessScope,
+      min_role_position: next.minRolePosition,
+      allowed_role_ids: next.allowedRoleIDs,
+      has_allowed_role_ids: true,
+      edit_scope: next.editScope,
+      edit_min_role_position: next.editMinRolePosition,
+      edit_role_ids: next.editRoleIDs,
+      has_edit_role_ids: true,
+    });
+    onUpdated(res.page);
+  }
+
   return (
     <div className="h-full flex flex-col">
       <div className="px-6 py-3.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 bg-[#0b0b0e] shrink-0">
@@ -419,19 +450,19 @@ export function SpreadsheetEditor({ groupId, page, canEdit, onUpdated, onTrashed
           >
             <Download className="w-4 h-4" /> Export .xlsx
           </button>
+          {onOpenCreate && (
+            <button
+              type="button"
+              onClick={onOpenCreate}
+              title="New Document, Excel Sheet, or Template"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
+            >
+              <Plus className="w-4 h-4" />
+              <span className="hidden sm:inline">New / Template</span>
+            </button>
+          )}
           {canEdit && (
             <>
-              {onOpenCreate && (
-                <button
-                  type="button"
-                  onClick={onOpenCreate}
-                  title="New Document, Excel Sheet, or Template"
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span className="hidden sm:inline">New / Template</span>
-                </button>
-              )}
               <button
                 onClick={saveWorkbook}
                 disabled={saving}
@@ -450,6 +481,17 @@ export function SpreadsheetEditor({ groupId, page, canEdit, onUpdated, onTrashed
             </>
           )}
         </div>
+      </div>
+
+      <div className="px-6 bg-[#0b0b0e] shrink-0">
+        <PageAccessStatusStrip
+          page={page}
+          pages={pages}
+          roles={roles}
+          canEdit={canEdit}
+          canConfigureAccess={canConfigureAccess}
+          onSaveAccess={handleSavePageAccess}
+        />
       </div>
 
       {error && (

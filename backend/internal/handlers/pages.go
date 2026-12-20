@@ -2,42 +2,273 @@ package handlers
 
 import (
 	"encoding/json"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
+	"github.com/google/uuid"
 	"github.com/nexus-collab/backend/internal/audit"
 	"github.com/nexus-collab/backend/internal/rbac"
 	"github.com/nexus-collab/backend/internal/security"
 )
 
-// PageDTO describes a Notion-style page or sheet inside a Work Group.
+// PageDTO describes a Notion-style page or sheet inside a Work Group, including placement & edit-rights metadata.
 type PageDTO struct {
-	ID          string          `json:"id"`
-	WorkGroupID string          `json:"work_group_id"`
-	ParentID    *string         `json:"parent_id"`
-	Title       string          `json:"title"`
-	Icon        string          `json:"icon"`
-	DocType     string          `json:"doc_type"`
-	ContentJSON json.RawMessage `json:"content_json,omitempty"`
-	Position    int             `json:"position"`
-	UpdatedAt   time.Time       `json:"updated_at"`
-	DeletedAt   *time.Time      `json:"deleted_at,omitempty"`
+	ID                  string          `json:"id"`
+	WorkGroupID         string          `json:"work_group_id"`
+	ParentID            *string         `json:"parent_id"`
+	Title               string          `json:"title"`
+	Icon                string          `json:"icon"`
+	DocType             string          `json:"doc_type"`
+	ContentJSON         json.RawMessage `json:"content_json,omitempty"`
+	Position            int             `json:"position"`
+	CreatedBy           *string         `json:"created_by,omitempty"`
+	AuthorUsername      string          `json:"author_username"`
+	AuthorName          string          `json:"author_name"`
+	AccessScope         string          `json:"access_scope"`
+	MinRolePosition     int             `json:"min_role_position"`
+	AllowedRoleIDs      []string        `json:"allowed_role_ids"`
+	EditScope           string          `json:"edit_scope"`
+	EditMinRolePosition int             `json:"edit_min_role_position"`
+	EditRoleIDs         []string        `json:"edit_role_ids"`
+	CanEdit             bool            `json:"can_edit"`
+	IsAuthor            bool            `json:"is_author"`
+	UpdatedAt           time.Time       `json:"updated_at"`
+	DeletedAt           *time.Time      `json:"deleted_at,omitempty"`
 }
 
-// ListPages lists all non-deleted pages inside a Work Group (without heavy body JSON for fast sidebar load).
+type pageAuthMeta struct {
+	CreatedBy           *string
+	AccessScope         string
+	MinRolePosition     int
+	AllowedRoleIDs      []string
+	EditScope           string
+	EditMinRolePosition int
+	EditRoleIDs         []string
+}
+
+func parseRoleUUIDSlice(raw []byte) []string {
+	if len(raw) == 0 {
+		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal(raw, &out); err != nil || out == nil {
+		return []string{}
+	}
+	return out
+}
+
+func cleanUUIDSlice(in []string) ([]string, bool) {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, raw := range in {
+		id := strings.TrimSpace(raw)
+		if id == "" {
+			continue
+		}
+		if _, err := uuid.Parse(id); err != nil {
+			return nil, false
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	return out, true
+}
+
+func validatePageAccessInput(
+	accessScope string,
+	minRolePos int,
+	allowedRoleIDs []string,
+	editScope string,
+	editMinRolePos int,
+	editRoleIDs []string,
+) (pageAuthMeta, error) {
+	scope := strings.TrimSpace(accessScope)
+	if scope == "" {
+		scope = "group"
+	}
+	if scope != "group" && scope != "role_level" && scope != "author_only" {
+		return pageAuthMeta{}, fiber.NewError(http.StatusBadRequest, "access_scope must be group, role_level, or author_only")
+	}
+
+	eScope := strings.TrimSpace(editScope)
+	if eScope == "" {
+		eScope = "group"
+	}
+	if eScope != "group" && eScope != "roles" && eScope != "author_only" {
+		return pageAuthMeta{}, fiber.NewError(http.StatusBadRequest, "edit_scope must be group, roles, or author_only")
+	}
+
+	if minRolePos < 0 {
+		minRolePos = 0
+	}
+	if editMinRolePos < 0 {
+		editMinRolePos = 0
+	}
+
+	cleanAllowed, ok := cleanUUIDSlice(allowedRoleIDs)
+	if !ok {
+		return pageAuthMeta{}, fiber.NewError(http.StatusBadRequest, "allowed_role_ids must contain valid role UUIDs")
+	}
+	cleanEditRoles, ok := cleanUUIDSlice(editRoleIDs)
+	if !ok {
+		return pageAuthMeta{}, fiber.NewError(http.StatusBadRequest, "edit_role_ids must contain valid role UUIDs")
+	}
+
+	if scope != "role_level" {
+		minRolePos = 0
+		cleanAllowed = []string{}
+	}
+	if eScope != "roles" {
+		editMinRolePos = 0
+		cleanEditRoles = []string{}
+	}
+	if scope == "author_only" && eScope == "group" {
+		eScope = "author_only"
+	}
+
+	return pageAuthMeta{
+		AccessScope:         scope,
+		MinRolePosition:     minRolePos,
+		AllowedRoleIDs:      cleanAllowed,
+		EditScope:           eScope,
+		EditMinRolePosition: editMinRolePos,
+		EditRoleIDs:         cleanEditRoles,
+	}, nil
+}
+
+func matchesRoleConstraint(access *rbac.GroupAccess, minPos int, allowedIDs []string) bool {
+	if minPos > 0 && access.RolePosition < minPos {
+		return false
+	}
+	if len(allowedIDs) > 0 {
+		for _, rid := range allowedIDs {
+			if rid == access.RoleID {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func canViewPage(access *rbac.GroupAccess, uid string, isOwner bool, meta pageAuthMeta) bool {
+	if access == nil {
+		return false
+	}
+	isCreator := meta.CreatedBy != nil && *meta.CreatedBy == uid
+	if isCreator || isOwner {
+		return true
+	}
+	if !rbac.Has(access.Permissions, rbac.PermViewGroup, isOwner) ||
+		!rbac.Has(access.Permissions, rbac.PermViewDocs, isOwner) {
+		return false
+	}
+
+	switch meta.AccessScope {
+	case "author_only":
+		return false
+	case "role_level":
+		if rbac.Has(access.Permissions, rbac.PermAdministrator, isOwner) {
+			return true
+		}
+		return matchesRoleConstraint(access, meta.MinRolePosition, meta.AllowedRoleIDs)
+	default:
+		return true
+	}
+}
+
+func canEditPage(access *rbac.GroupAccess, uid string, isOwner bool, meta pageAuthMeta) bool {
+	if access == nil {
+		return false
+	}
+	if isOwner {
+		return true
+	}
+	isCreator := meta.CreatedBy != nil && *meta.CreatedBy == uid
+	if isCreator && rbac.Has(access.Permissions, rbac.PermEditDocs, isOwner) {
+		return true
+	}
+	if !canViewPage(access, uid, isOwner, meta) {
+		return false
+	}
+	if !rbac.Has(access.Permissions, rbac.PermEditDocs, isOwner) {
+		return false
+	}
+
+	switch meta.EditScope {
+	case "author_only":
+		return isCreator
+	case "roles":
+		if rbac.Has(access.Permissions, rbac.PermAdministrator, isOwner) {
+			return true
+		}
+		return matchesRoleConstraint(access, meta.EditMinRolePosition, meta.EditRoleIDs)
+	default:
+		return true
+	}
+}
+
+func canConfigurePageAccess(access *rbac.GroupAccess, uid string, isOwner bool, meta pageAuthMeta) bool {
+	if isOwner || (meta.CreatedBy != nil && *meta.CreatedBy == uid) {
+		return true
+	}
+	return access != nil && rbac.Has(access.Permissions, rbac.PermAdministrator, isOwner)
+}
+
+func metaFromPageDTO(p *PageDTO) pageAuthMeta {
+	return pageAuthMeta{
+		CreatedBy:           p.CreatedBy,
+		AccessScope:         p.AccessScope,
+		MinRolePosition:     p.MinRolePosition,
+		AllowedRoleIDs:      p.AllowedRoleIDs,
+		EditScope:           p.EditScope,
+		EditMinRolePosition: p.EditMinRolePosition,
+		EditRoleIDs:         p.EditRoleIDs,
+	}
+}
+
+func finalizePagePermissions(p *PageDTO, access *rbac.GroupAccess, uid string, isOwner bool) {
+	meta := metaFromPageDTO(p)
+	p.IsAuthor = meta.CreatedBy != nil && *meta.CreatedBy == uid
+	p.CanEdit = canEditPage(access, uid, isOwner, meta)
+	if p.AllowedRoleIDs == nil {
+		p.AllowedRoleIDs = []string{}
+	}
+	if p.EditRoleIDs == nil {
+		p.EditRoleIDs = []string{}
+	}
+}
+
+const pageSelectColumns = `
+	p.id, p.work_group_id, p.parent_id, p.title, p.icon, p.doc_type,
+	p.position, p.created_by, COALESCE(u.username, ''), COALESCE(u.display_name, ''),
+	p.access_scope, p.min_role_position, p.allowed_role_ids,
+	p.edit_scope, p.edit_min_role_position, p.edit_role_ids,
+	p.updated_at
+`
+
+// ListPages lists all non-deleted pages visible to the current user inside a Work Group.
 func (e *Env) ListPages(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewDocs); err != nil {
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+	if !rbac.Has(access.Permissions, rbac.PermViewDocs, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "insufficient permissions"})
 	}
 
 	rows, err := e.Pool.Query(c.Context(), `
-		SELECT id, work_group_id, parent_id, title, icon, doc_type, position, updated_at
-		FROM pages
-		WHERE work_group_id = $1 AND deleted_at IS NULL
-		ORDER BY position ASC, updated_at DESC
+		SELECT `+pageSelectColumns+`
+		FROM pages p
+		LEFT JOIN users u ON u.id = p.created_by
+		WHERE p.work_group_id = $1 AND p.deleted_at IS NULL
+		ORDER BY p.position ASC, p.updated_at DESC
 	`, groupID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to list pages"})
@@ -47,49 +278,90 @@ func (e *Env) ListPages(c *fiber.Ctx) error {
 	pages := []PageDTO{}
 	for rows.Next() {
 		var p PageDTO
-		if err := rows.Scan(&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType, &p.Position, &p.UpdatedAt); err != nil {
+		var allowedRaw, editRolesRaw []byte
+		if err := rows.Scan(
+			&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType,
+			&p.Position, &p.CreatedBy, &p.AuthorUsername, &p.AuthorName,
+			&p.AccessScope, &p.MinRolePosition, &allowedRaw,
+			&p.EditScope, &p.EditMinRolePosition, &editRolesRaw,
+			&p.UpdatedAt,
+		); err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "scan error"})
 		}
+		p.AllowedRoleIDs = parseRoleUUIDSlice(allowedRaw)
+		p.EditRoleIDs = parseRoleUUIDSlice(editRolesRaw)
+		if !canViewPage(access, uid, isOwner, metaFromPageDTO(&p)) {
+			continue
+		}
+		finalizePagePermissions(&p, access, uid, isOwner)
 		pages = append(pages, p)
 	}
 	return c.JSON(fiber.Map{"pages": pages})
 }
 
-// GetPage returns a single page including its TipTap / FortuneSheet content_json.
+// GetPage returns a single page including its TipTap / FortuneSheet content_json if viewable by the user.
 func (e *Env) GetPage(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	pageID := c.Params("pageId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewDocs); err != nil {
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+	if !rbac.Has(access.Permissions, rbac.PermViewDocs, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "insufficient permissions"})
 	}
 
 	var p PageDTO
-	err := e.Pool.QueryRow(c.Context(), `
-		SELECT id, work_group_id, parent_id, title, icon, doc_type, content_json, position, updated_at
-		FROM pages
-		WHERE id = $1 AND work_group_id = $2 AND deleted_at IS NULL
-	`, pageID, groupID).Scan(&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType, &p.ContentJSON, &p.Position, &p.UpdatedAt)
+	var allowedRaw, editRolesRaw []byte
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT `+pageSelectColumns+`, p.content_json
+		FROM pages p
+		LEFT JOIN users u ON u.id = p.created_by
+		WHERE p.id = $1 AND p.work_group_id = $2 AND p.deleted_at IS NULL
+	`, pageID, groupID).Scan(
+		&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType,
+		&p.Position, &p.CreatedBy, &p.AuthorUsername, &p.AuthorName,
+		&p.AccessScope, &p.MinRolePosition, &allowedRaw,
+		&p.EditScope, &p.EditMinRolePosition, &editRolesRaw,
+		&p.UpdatedAt, &p.ContentJSON,
+	)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "page not found"})
 	}
+	p.AllowedRoleIDs = parseRoleUUIDSlice(allowedRaw)
+	p.EditRoleIDs = parseRoleUUIDSlice(editRolesRaw)
+	if !canViewPage(access, uid, isOwner, metaFromPageDTO(&p)) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "this page is restricted"})
+	}
+	finalizePagePermissions(&p, access, uid, isOwner)
 	return c.JSON(fiber.Map{"page": p})
 }
 
-// CreatePage creates a new Notion-style doc (or sheet placeholder for Phase 2).
+// CreatePage creates a new Notion-style doc or spreadsheet with explicit placement, visibility, and edit rights.
 func (e *Env) CreatePage(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermEditDocs); err != nil {
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+	if !rbac.Has(access.Permissions, rbac.PermEditDocs, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "insufficient permissions"})
 	}
 
 	var body struct {
-		ParentID    *string         `json:"parent_id"`
-		Title       string          `json:"title"`
-		Icon        string          `json:"icon"`
-		DocType     string          `json:"doc_type"`
-		ContentJSON json.RawMessage `json:"content_json"`
+		ParentID            *string         `json:"parent_id"`
+		Title               string          `json:"title"`
+		Icon                string          `json:"icon"`
+		DocType             string          `json:"doc_type"`
+		ContentJSON         json.RawMessage `json:"content_json"`
+		AccessScope         string          `json:"access_scope"`
+		MinRolePosition     int             `json:"min_role_position"`
+		AllowedRoleIDs      []string        `json:"allowed_role_ids"`
+		EditScope           string          `json:"edit_scope"`
+		EditMinRolePosition int             `json:"edit_min_role_position"`
+		EditRoleIDs         []string        `json:"edit_role_ids"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid body"})
@@ -98,14 +370,6 @@ func (e *Env) CreatePage(c *fiber.Ctx) error {
 	if title == "" {
 		title = "Untitled"
 	}
-	icon := strings.TrimSpace(body.Icon)
-	if icon == "" {
-		if body.DocType == "sheet" {
-			icon = "sheet"
-		} else {
-			icon = "doc"
-		}
-	}
 	docType := body.DocType
 	if docType == "" {
 		docType = "doc"
@@ -113,43 +377,163 @@ func (e *Env) CreatePage(c *fiber.Ctx) error {
 	if docType != "doc" && docType != "sheet" {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "doc_type must be doc or sheet"})
 	}
+	icon := strings.TrimSpace(body.Icon)
+	if icon == "" {
+		if docType == "sheet" {
+			icon = "sheet"
+		} else {
+			icon = "doc"
+		}
+	}
 	content := body.ContentJSON
 	if len(content) == 0 {
-		content = json.RawMessage(`{"type":"doc","content":[{"type":"paragraph"}]}`)
+		if docType == "sheet" {
+			content = json.RawMessage(`{"sheets":[{"name":"Sheet1","celldata":[]}]}`)
+		} else {
+			content = json.RawMessage(`{"type":"doc","content":[{"type":"paragraph"}]}`)
+		}
 	}
 
-	var p PageDTO
-	err := e.Pool.QueryRow(c.Context(), `
-		INSERT INTO pages (work_group_id, parent_id, title, icon, doc_type, content_json, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-		RETURNING id, work_group_id, parent_id, title, icon, doc_type, content_json, position, updated_at
-	`, groupID, body.ParentID, title, icon, docType, content, uid).Scan(
-		&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType, &p.ContentJSON, &p.Position, &p.UpdatedAt,
+	validatedMeta, valErr := validatePageAccessInput(
+		body.AccessScope, body.MinRolePosition, body.AllowedRoleIDs,
+		body.EditScope, body.EditMinRolePosition, body.EditRoleIDs,
 	)
+	if valErr != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": valErr.Error()})
+	}
+
+	allowedJSON, _ := json.Marshal(validatedMeta.AllowedRoleIDs)
+	editRolesJSON, _ := json.Marshal(validatedMeta.EditRoleIDs)
+
+	var insertedID string
+	err = e.Pool.QueryRow(c.Context(), `
+		INSERT INTO pages (
+			work_group_id, parent_id, title, icon, doc_type, content_json,
+			access_scope, min_role_position, allowed_role_ids,
+			edit_scope, edit_min_role_position, edit_role_ids,
+			created_by, updated_by
+		)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11, $12::jsonb, $13, $13)
+		RETURNING id
+	`, groupID, body.ParentID, title, icon, docType, content,
+		validatedMeta.AccessScope, validatedMeta.MinRolePosition, allowedJSON,
+		validatedMeta.EditScope, validatedMeta.EditMinRolePosition, editRolesJSON, uid).Scan(&insertedID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to create page"})
 	}
+
+	var p PageDTO
+	var allowedRaw, editRolesRaw []byte
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT `+pageSelectColumns+`, p.content_json
+		FROM pages p
+		LEFT JOIN users u ON u.id = p.created_by
+		WHERE p.id = $1
+	`, insertedID).Scan(
+		&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType,
+		&p.Position, &p.CreatedBy, &p.AuthorUsername, &p.AuthorName,
+		&p.AccessScope, &p.MinRolePosition, &allowedRaw,
+		&p.EditScope, &p.EditMinRolePosition, &editRolesRaw,
+		&p.UpdatedAt, &p.ContentJSON,
+	)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to read created page"})
+	}
+	p.AllowedRoleIDs = parseRoleUUIDSlice(allowedRaw)
+	p.EditRoleIDs = parseRoleUUIDSlice(editRolesRaw)
+	finalizePagePermissions(&p, access, uid, isOwner)
 	return c.Status(fiber.StatusCreated).JSON(fiber.Map{"page": p})
 }
 
-// UpdatePage updates page title, icon, parent, or block content.
+// UpdatePage updates page title, icon, parent placement, block content, and (for author/admin) visibility & edit rights.
 func (e *Env) UpdatePage(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	pageID := c.Params("pageId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermEditDocs); err != nil {
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
 	}
 
+	var existing PageDTO
+	var existingAllowedRaw, existingEditRolesRaw []byte
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT p.id, p.created_by, p.access_scope, p.min_role_position, p.allowed_role_ids,
+		       p.edit_scope, p.edit_min_role_position, p.edit_role_ids
+		FROM pages p
+		WHERE p.id = $1 AND p.work_group_id = $2 AND p.deleted_at IS NULL
+	`, pageID, groupID).Scan(
+		&existing.ID, &existing.CreatedBy, &existing.AccessScope, &existing.MinRolePosition,
+		&existingAllowedRaw, &existing.EditScope, &existing.EditMinRolePosition, &existingEditRolesRaw,
+	)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "page not found"})
+	}
+	existing.AllowedRoleIDs = parseRoleUUIDSlice(existingAllowedRaw)
+	existing.EditRoleIDs = parseRoleUUIDSlice(existingEditRolesRaw)
+	existingMeta := metaFromPageDTO(&existing)
+
+	if !canEditPage(access, uid, isOwner, existingMeta) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "this page is read-only for your role"})
+	}
+
 	var body struct {
-		Title       *string         `json:"title"`
-		Icon        *string         `json:"icon"`
-		ParentID    *string         `json:"parent_id"`
-		ClearParent bool            `json:"clear_parent"`
-		ContentJSON json.RawMessage `json:"content_json"`
+		Title               *string         `json:"title"`
+		Icon                *string         `json:"icon"`
+		ParentID            *string         `json:"parent_id"`
+		ClearParent         bool            `json:"clear_parent"`
+		ContentJSON         json.RawMessage `json:"content_json"`
+		AccessScope         *string         `json:"access_scope"`
+		MinRolePosition     *int            `json:"min_role_position"`
+		AllowedRoleIDs      []string        `json:"allowed_role_ids"`
+		HasAllowedRoleIDs   bool            `json:"has_allowed_role_ids"`
+		EditScope           *string         `json:"edit_scope"`
+		EditMinRolePosition *int            `json:"edit_min_role_position"`
+		EditRoleIDs         []string        `json:"edit_role_ids"`
+		HasEditRoleIDs      bool            `json:"has_edit_role_ids"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid body"})
+	}
+
+	touchesAccess := body.AccessScope != nil || body.MinRolePosition != nil ||
+		body.HasAllowedRoleIDs || body.EditScope != nil ||
+		body.EditMinRolePosition != nil || body.HasEditRoleIDs
+	if touchesAccess && !canConfigurePageAccess(access, uid, isOwner, existingMeta) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "only the page author or group admin can change access and edit rights"})
+	}
+
+	nextScope := existing.AccessScope
+	if body.AccessScope != nil {
+		nextScope = *body.AccessScope
+	}
+	nextMinPos := existing.MinRolePosition
+	if body.MinRolePosition != nil {
+		nextMinPos = *body.MinRolePosition
+	}
+	nextAllowed := existing.AllowedRoleIDs
+	if body.HasAllowedRoleIDs || body.AllowedRoleIDs != nil {
+		nextAllowed = body.AllowedRoleIDs
+	}
+	nextEditScope := existing.EditScope
+	if body.EditScope != nil {
+		nextEditScope = *body.EditScope
+	}
+	nextEditMinPos := existing.EditMinRolePosition
+	if body.EditMinRolePosition != nil {
+		nextEditMinPos = *body.EditMinRolePosition
+	}
+	nextEditRoles := existing.EditRoleIDs
+	if body.HasEditRoleIDs || body.EditRoleIDs != nil {
+		nextEditRoles = body.EditRoleIDs
+	}
+
+	validatedMeta, valErr := validatePageAccessInput(
+		nextScope, nextMinPos, nextAllowed,
+		nextEditScope, nextEditMinPos, nextEditRoles,
+	)
+	if valErr != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": valErr.Error()})
 	}
 
 	var contentPtr *[]byte
@@ -158,23 +542,51 @@ func (e *Env) UpdatePage(c *fiber.Ctx) error {
 		contentPtr = &b
 	}
 
-	var p PageDTO
-	err := e.Pool.QueryRow(c.Context(), `
+	allowedJSON, _ := json.Marshal(validatedMeta.AllowedRoleIDs)
+	editRolesJSON, _ := json.Marshal(validatedMeta.EditRoleIDs)
+
+	_, err = e.Pool.Exec(c.Context(), `
 		UPDATE pages
-		SET title        = COALESCE($3, title),
-		    icon         = COALESCE($4, icon),
-		    parent_id    = CASE WHEN $5 THEN NULL ELSE COALESCE($6, parent_id) END,
-		    content_json = COALESCE($7::jsonb, content_json),
-		    updated_by   = $8,
-		    updated_at   = NOW()
+		SET title                  = COALESCE($3, title),
+		    icon                   = COALESCE($4, icon),
+		    parent_id              = CASE WHEN $5 THEN NULL ELSE COALESCE($6, parent_id) END,
+		    content_json           = COALESCE($7::jsonb, content_json),
+		    access_scope           = $8,
+		    min_role_position      = $9,
+		    allowed_role_ids       = $10::jsonb,
+		    edit_scope             = $11,
+		    edit_min_role_position = $12,
+		    edit_role_ids          = $13::jsonb,
+		    updated_by             = $14,
+		    updated_at             = NOW()
 		WHERE id = $1 AND work_group_id = $2 AND deleted_at IS NULL
-		RETURNING id, work_group_id, parent_id, title, icon, doc_type, content_json, position, updated_at
-	`, pageID, groupID, body.Title, body.Icon, body.ClearParent, body.ParentID, contentPtr, uid).Scan(
-		&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType, &p.ContentJSON, &p.Position, &p.UpdatedAt,
+	`, pageID, groupID, body.Title, body.Icon, body.ClearParent, body.ParentID, contentPtr,
+		validatedMeta.AccessScope, validatedMeta.MinRolePosition, allowedJSON,
+		validatedMeta.EditScope, validatedMeta.EditMinRolePosition, editRolesJSON, uid)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to update page"})
+	}
+
+	var p PageDTO
+	var allowedRaw, editRolesRaw []byte
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT `+pageSelectColumns+`, p.content_json
+		FROM pages p
+		LEFT JOIN users u ON u.id = p.created_by
+		WHERE p.id = $1 AND p.work_group_id = $2 AND p.deleted_at IS NULL
+	`, pageID, groupID).Scan(
+		&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType,
+		&p.Position, &p.CreatedBy, &p.AuthorUsername, &p.AuthorName,
+		&p.AccessScope, &p.MinRolePosition, &allowedRaw,
+		&p.EditScope, &p.EditMinRolePosition, &editRolesRaw,
+		&p.UpdatedAt, &p.ContentJSON,
 	)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "page not found"})
 	}
+	p.AllowedRoleIDs = parseRoleUUIDSlice(allowedRaw)
+	p.EditRoleIDs = parseRoleUUIDSlice(editRolesRaw)
+	finalizePagePermissions(&p, access, uid, isOwner)
 	return c.JSON(fiber.Map{"page": p})
 }
 
@@ -183,8 +595,29 @@ func (e *Env) DeletePage(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	pageID := c.Params("pageId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermEditDocs); err != nil {
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+
+	var existing PageDTO
+	var allowedRaw, editRolesRaw []byte
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT p.id, p.created_by, p.access_scope, p.min_role_position, p.allowed_role_ids,
+		       p.edit_scope, p.edit_min_role_position, p.edit_role_ids
+		FROM pages p
+		WHERE p.id = $1 AND p.work_group_id = $2 AND p.deleted_at IS NULL
+	`, pageID, groupID).Scan(
+		&existing.ID, &existing.CreatedBy, &existing.AccessScope, &existing.MinRolePosition,
+		&allowedRaw, &existing.EditScope, &existing.EditMinRolePosition, &editRolesRaw,
+	)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "page not found"})
+	}
+	existing.AllowedRoleIDs = parseRoleUUIDSlice(allowedRaw)
+	existing.EditRoleIDs = parseRoleUUIDSlice(editRolesRaw)
+	if !canEditPage(access, uid, isOwner, metaFromPageDTO(&existing)) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "insufficient permissions to delete this page"})
 	}
 
 	cmd, err := e.Pool.Exec(c.Context(), `
@@ -206,19 +639,24 @@ func (e *Env) DeletePage(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{"trashed": true})
 }
 
-// ListTrashPages returns soft-deleted pages recoverable within 30 days.
+// ListTrashPages returns soft-deleted pages visible to the current user within the 30-day Trash Bin.
 func (e *Env) ListTrashPages(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewDocs); err != nil {
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+	if !rbac.Has(access.Permissions, rbac.PermViewDocs, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "insufficient permissions"})
 	}
 
 	rows, err := e.Pool.Query(c.Context(), `
-		SELECT id, work_group_id, parent_id, title, icon, doc_type, position, updated_at, deleted_at
-		FROM pages
-		WHERE work_group_id = $1 AND deleted_at IS NOT NULL
-		ORDER BY deleted_at DESC
+		SELECT `+pageSelectColumns+`, p.deleted_at
+		FROM pages p
+		LEFT JOIN users u ON u.id = p.created_by
+		WHERE p.work_group_id = $1 AND p.deleted_at IS NOT NULL
+		ORDER BY p.deleted_at DESC
 	`, groupID)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to list trash"})
@@ -228,9 +666,22 @@ func (e *Env) ListTrashPages(c *fiber.Ctx) error {
 	pages := []PageDTO{}
 	for rows.Next() {
 		var p PageDTO
-		if err := rows.Scan(&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType, &p.Position, &p.UpdatedAt, &p.DeletedAt); err != nil {
+		var allowedRaw, editRolesRaw []byte
+		if err := rows.Scan(
+			&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType,
+			&p.Position, &p.CreatedBy, &p.AuthorUsername, &p.AuthorName,
+			&p.AccessScope, &p.MinRolePosition, &allowedRaw,
+			&p.EditScope, &p.EditMinRolePosition, &editRolesRaw,
+			&p.UpdatedAt, &p.DeletedAt,
+		); err != nil {
 			return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "scan error"})
 		}
+		p.AllowedRoleIDs = parseRoleUUIDSlice(allowedRaw)
+		p.EditRoleIDs = parseRoleUUIDSlice(editRolesRaw)
+		if !canViewPage(access, uid, isOwner, metaFromPageDTO(&p)) {
+			continue
+		}
+		finalizePagePermissions(&p, access, uid, isOwner)
 		pages = append(pages, p)
 	}
 	return c.JSON(fiber.Map{"pages": pages})
@@ -241,8 +692,29 @@ func (e *Env) RestorePage(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	pageID := c.Params("pageId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermEditDocs); err != nil {
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+
+	var existing PageDTO
+	var allowedRaw, editRolesRaw []byte
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT p.id, p.created_by, p.access_scope, p.min_role_position, p.allowed_role_ids,
+		       p.edit_scope, p.edit_min_role_position, p.edit_role_ids
+		FROM pages p
+		WHERE p.id = $1 AND p.work_group_id = $2 AND p.deleted_at IS NOT NULL
+	`, pageID, groupID).Scan(
+		&existing.ID, &existing.CreatedBy, &existing.AccessScope, &existing.MinRolePosition,
+		&allowedRaw, &existing.EditScope, &existing.EditMinRolePosition, &editRolesRaw,
+	)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "trashed page not found"})
+	}
+	existing.AllowedRoleIDs = parseRoleUUIDSlice(allowedRaw)
+	existing.EditRoleIDs = parseRoleUUIDSlice(editRolesRaw)
+	if !canEditPage(access, uid, isOwner, metaFromPageDTO(&existing)) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "insufficient permissions to restore this page"})
 	}
 
 	cmd, err := e.Pool.Exec(c.Context(), `

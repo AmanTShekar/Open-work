@@ -520,7 +520,19 @@ export const api = {
   getPage: (groupId: string, pageId: string) => rawFetch<{ page: PageDTO }>(`/work-groups/${groupId}/pages/${pageId}`),
   createPage: (
     groupId: string,
-    payload: { title: string; icon?: string; parent_id?: string | null; doc_type?: "doc" | "sheet"; content_json?: unknown }
+    payload: {
+      title: string;
+      icon?: string;
+      parent_id?: string | null;
+      doc_type?: "doc" | "sheet";
+      content_json?: unknown;
+      access_scope?: "group" | "role_level" | "author_only";
+      min_role_position?: number;
+      allowed_role_ids?: string[];
+      edit_scope?: "group" | "roles" | "author_only";
+      edit_min_role_position?: number;
+      edit_role_ids?: string[];
+    }
   ) =>
     rawFetch<{ page: PageDTO }>(`/work-groups/${groupId}/pages`, {
       method: "POST",
@@ -529,7 +541,21 @@ export const api = {
   updatePage: (
     groupId: string,
     pageId: string,
-    payload: Partial<{ title: string; icon: string; parent_id: string | null; clear_parent: boolean; content_json: Record<string, unknown> }>
+    payload: Partial<{
+      title: string;
+      icon: string;
+      parent_id: string | null;
+      clear_parent: boolean;
+      content_json: Record<string, unknown>;
+      access_scope: "group" | "role_level" | "author_only";
+      min_role_position: number;
+      allowed_role_ids: string[];
+      has_allowed_role_ids: boolean;
+      edit_scope: "group" | "roles" | "author_only";
+      edit_min_role_position: number;
+      edit_role_ids: string[];
+      has_edit_role_ids: boolean;
+    }>
   ) =>
     rawFetch<{ page: PageDTO }>(`/work-groups/${groupId}/pages/${pageId}`, {
       method: "PATCH",

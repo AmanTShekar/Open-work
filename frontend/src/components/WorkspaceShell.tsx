@@ -36,7 +36,6 @@ import {
   Zap,
 } from "lucide-react";
 import { api, buildWebSocketURL, tryRefreshSession } from "@/lib/api";
-import { getDocTemplateById } from "@/lib/docTemplates";
 import { resolveDMPreviewReceipt } from "@/lib/dmReadReceipts";
 import { getSearchKindMeta, parseSnippetHighlights } from "@/lib/searchUtils";
 import { usePresenceAutomation } from "@/hooks/usePresenceAutomation";
@@ -253,7 +252,8 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     open: boolean;
     parentId: string | null;
     filter: "all" | "doc" | "sheet";
-  }>({ open: false, parentId: null, filter: "all" });
+    templateId: string;
+  }>({ open: false, parentId: null, filter: "all", templateId: "blank-doc" });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -798,6 +798,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const activeGroup = groups.find((g) => g.id === activeGroupId);
   const perms = activeGroup?.effective_permissions ?? 0;
   const canManageGroup = hasPerm(perms, PERM.MANAGE_GROUP, user.is_org_owner);
+  const canAdminGroup = hasPerm(perms, PERM.ADMINISTRATOR, user.is_org_owner);
   const canEditDocs = hasPerm(perms, PERM.EDIT_DOCS, user.is_org_owner);
   const canManageTasks = hasPerm(perms, PERM.MANAGE_TASKS, user.is_org_owner);
   const canViewAssets = hasPerm(perms, PERM.VIEW_ASSETS, user.is_org_owner);
@@ -936,8 +937,12 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     setMobileMenuOpen(false);
   }
 
-  function openDocCreateModal(parentId: string | null = null, filter: "all" | "doc" | "sheet" = "all") {
-    setDocCreateModal({ open: true, parentId, filter });
+  function openDocCreateModal(
+    parentId: string | null = null,
+    filter: "all" | "doc" | "sheet" = "all",
+    templateId = filter === "sheet" ? "blank-sheet" : "blank-doc"
+  ) {
+    setDocCreateModal({ open: true, parentId, filter, templateId });
   }
 
   async function handleCreateDocOrSheet(payload: DocCreateRequest) {
@@ -948,28 +953,17 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       parent_id: payload.parentId,
       doc_type: payload.docType,
       content_json: payload.contentJson,
+      access_scope: payload.accessScope,
+      min_role_position: payload.minRolePosition,
+      allowed_role_ids: payload.allowedRoleIDs,
+      edit_scope: payload.editScope,
+      edit_min_role_position: payload.editMinRolePosition,
+      edit_role_ids: payload.editRoleIDs,
     });
     setPages((prev) => [res.page, ...prev]);
     setActivePage(res.page);
     setTab("doc");
     setMobileMenuOpen(false);
-  }
-
-  async function handleCreatePage(parentId: string | null = null, docType: "doc" | "sheet" = "doc") {
-    if (!activeGroupId) return;
-    const isSheet = docType === "sheet";
-    const blankTpl = getDocTemplateById(isSheet ? "blank-sheet" : "blank-doc");
-    await handleCreateDocOrSheet({
-      title: isSheet ? "Untitled Sheet" : parentId ? "Sub-page" : "Untitled Page",
-      icon: isSheet ? "sheet" : "doc",
-      docType,
-      parentId,
-      contentJson: blankTpl
-        ? blankTpl.createContent()
-        : isSheet
-          ? { sheets: [{ name: "Sheet1", celldata: [] }] }
-          : { type: "doc", content: [{ type: "paragraph" }] },
-    });
   }
 
   async function requestDesktopPush() {
@@ -1103,6 +1097,11 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 {hasKids && <ChevronRight className="w-3.5 h-3.5 shrink-0 text-zinc-400 rotate-90" />}
                 <PageIcon icon={p.icon} docType={p.doc_type} className="w-4 h-4 shrink-0" />
                 <span className="truncate">{p.title}</span>
+                {(p.access_scope === "author_only" || p.edit_scope === "author_only") ? (
+                  <Lock className="w-3 h-3 text-amber-400 shrink-0" aria-label="Author-only access" />
+                ) : p.access_scope === "role_level" || p.edit_scope === "roles" ? (
+                  <Shield className="w-3 h-3 text-indigo-400 shrink-0" aria-label="Role-restricted access" />
+                ) : null}
               </button>
               {canEditDocs && depth < 3 && (
                 <button
@@ -1887,26 +1886,26 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                       <div className="grid grid-cols-3 gap-1 px-1">
                         <button
                           type="button"
-                          onClick={() => void handleCreatePage(null, "doc")}
-                          title="Create blank Document"
+                          onClick={() => openDocCreateModal(null, "doc", "blank-doc")}
+                          title="Name & create a new Document"
                           className="h-8 rounded-lg border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 hover:border-zinc-700 px-1.5 text-[11px] font-medium text-zinc-200 hover:text-white flex items-center justify-center gap-1 transition"
                         >
                           <FileText className="w-3 h-3 shrink-0 text-zinc-300" />
-                          <span className="truncate">Page</span>
+                          <span className="truncate">+ Doc</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => void handleCreatePage(null, "sheet")}
-                          title="Create blank Excel Sheet"
+                          onClick={() => openDocCreateModal(null, "sheet", "blank-sheet")}
+                          title="Name & create a new Excel Sheet"
                           className="h-8 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] hover:bg-emerald-500/15 hover:border-emerald-500/40 px-1.5 text-[11px] font-medium text-emerald-300 flex items-center justify-center gap-1 transition"
                         >
                           <FileSpreadsheet className="w-3 h-3 shrink-0" />
-                          <span className="truncate">Sheet</span>
+                          <span className="truncate">+ Sheet</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => openDocCreateModal(null, "all")}
-                          title="Browse Doc & Sheet Starter Templates"
+                          onClick={() => openDocCreateModal(null, "all", "browse")}
+                          title="Pick from Doc & Sheet Starter Templates"
                           className="h-8 rounded-lg border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 hover:border-zinc-700 px-1.5 text-[11px] font-medium text-zinc-200 hover:text-white flex items-center justify-center gap-1 transition"
                         >
                           <Sparkles className="w-3 h-3 shrink-0 text-amber-300" />
@@ -2454,6 +2453,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 canManageChannels={canManageGroup}
                 canSendMessages={tab === "dm" ? true : canSendMessages}
                 canAttachFiles={tab === "dm" ? Boolean(activeGroup || groups[0]) : canAttachFiles}
+                canEditDocs={canEditDocs}
                 canVoiceConnect={tab === "dm" ? true : canVoiceConnect}
                 activeVoiceChannelId={activeVoiceChannel?.id || null}
                 speakingUserIds={speakingUserIds}
@@ -2469,13 +2469,14 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   }
                 }}
                 onDMsUpdated={setDms}
-                onOpenTasks={() => setTab("tasks")}
+                onOpenTasks={(target) => setTab(target === "jira" ? "jira" : "tasks")}
                 onOpenMedia={(taskId) => {
                   setMediaTaskFilter(taskId || "");
                   setTab("media");
                 }}
                 onOpenGit={() => setTab("git")}
                 onOpenPage={(pageId) => openPage(pageId)}
+                onCreatePage={canEditDocs ? () => openDocCreateModal(null, "all", "blank-doc") : undefined}
                 onOpenGlobalSearch={() => setShowPalette(true)}
                 onPopOutDM={(ch) => {
                   setPopupDmChannelId(ch.id);
@@ -2497,8 +2498,11 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   <SpreadsheetEditor
                     groupId={activeGroup.id}
                     page={activePage}
-                    canEdit={canEditDocs}
-                    onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "sheet") : undefined}
+                    pages={pages}
+                    roles={groupRoles}
+                    canEdit={canEditDocs && activePage.can_edit !== false}
+                    canConfigureAccess={Boolean(activePage.is_author || canAdminGroup || user.is_org_owner)}
+                    onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "sheet", "blank-sheet") : undefined}
                     onUpdated={(updated) => {
                       setActivePage(updated);
                       setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
@@ -2517,11 +2521,14 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   <NotionEditor
                     groupId={activeGroup.id}
                     page={activePage}
-                    canEdit={canEditDocs}
+                    pages={pages}
+                    roles={groupRoles}
+                    canEdit={canEditDocs && activePage.can_edit !== false}
+                    canConfigureAccess={Boolean(activePage.is_author || canAdminGroup || user.is_org_owner)}
                     users={allUsers}
                     pageTasks={tasks}
                     canManageTasks={canManageTasks}
-                    onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "doc") : undefined}
+                    onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "doc", "blank-doc") : undefined}
                     onTasksChanged={() => api.listTasks(activeGroup.id).then((r) => setTasks(r.tasks))}
                     onOpenTask={(issueId) => {
                       setTaskFocusRequest({ issueId, seq: Date.now() });
@@ -2552,28 +2559,28 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                       No docs or sheets in {activeGroup.name} yet
                     </h3>
                     <p className="text-[13px] text-zinc-400">
-                      Start from a blank page, an Excel workbook, or a ready-made starter template.
+                      Create a named Notion Document, an Excel Workbook, or start from a template with custom access rights.
                     </p>
                   </div>
                   {canEditDocs && (
                     <div className="flex flex-wrap justify-center gap-2.5">
                       <button
                         type="button"
-                        onClick={() => void handleCreatePage(null, "doc")}
+                        onClick={() => openDocCreateModal(null, "doc", "blank-doc")}
                         className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition"
                       >
-                        <Plus className="w-4 h-4" /> Blank Doc
+                        <Plus className="w-4 h-4" /> New Doc
                       </button>
                       <button
                         type="button"
-                        onClick={() => void handleCreatePage(null, "sheet")}
+                        onClick={() => openDocCreateModal(null, "sheet", "blank-sheet")}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-4 py-2 text-[13px] font-medium text-emerald-300 transition"
                       >
-                        <FileSpreadsheet className="w-4 h-4" /> Blank Excel Sheet
+                        <FileSpreadsheet className="w-4 h-4" /> New Excel Sheet
                       </button>
                       <button
                         type="button"
-                        onClick={() => openDocCreateModal(null, "all")}
+                        onClick={() => openDocCreateModal(null, "all", "browse")}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2 text-[13px] font-medium text-zinc-200 transition"
                       >
                         <Sparkles className="w-4 h-4 text-amber-300" /> Browse Templates
@@ -3061,8 +3068,11 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       <DocCreateModal
         open={docCreateModal.open}
         pages={pages}
+        roles={groupRoles}
+        authorHandle={user.username}
         initialParentId={docCreateModal.parentId}
         initialFilter={docCreateModal.filter}
+        initialTemplateId={docCreateModal.templateId}
         onClose={() => setDocCreateModal((prev) => ({ ...prev, open: false }))}
         onCreate={handleCreateDocOrSheet}
       />
