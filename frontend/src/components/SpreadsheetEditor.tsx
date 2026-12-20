@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import type { WorkbookInstance } from "@fortune-sheet/react";
 import "@fortune-sheet/react/dist/index.css";
 import type ExcelJS from "exceljs";
-import { Download, FileSpreadsheet, Save, Trash2, Upload } from "lucide-react";
+import { Download, FileSpreadsheet, Plus, Save, Trash2, Upload } from "lucide-react";
 import { api } from "@/lib/api";
 import type { PageDTO } from "@/lib/types";
 import { normalizePageIconKey, PageIcon } from "./PageIcon";
@@ -21,6 +21,7 @@ interface SpreadsheetEditorProps {
   canEdit: boolean;
   onUpdated: (page: PageDTO) => void;
   onTrashed: (pageId: string) => void;
+  onOpenCreate?: () => void;
 }
 
 interface FortuneCell {
@@ -107,7 +108,7 @@ function parseCSV(text: string): string[][] {
   return rows;
 }
 
-export function SpreadsheetEditor({ groupId, page, canEdit, onUpdated, onTrashed }: SpreadsheetEditorProps) {
+export function SpreadsheetEditor({ groupId, page, canEdit, onUpdated, onTrashed, onOpenCreate }: SpreadsheetEditorProps) {
   const workbookRef = useRef<WorkbookInstance | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadedPageIdRef = useRef<string>("");
@@ -420,6 +421,17 @@ export function SpreadsheetEditor({ groupId, page, canEdit, onUpdated, onTrashed
           </button>
           {canEdit && (
             <>
+              {onOpenCreate && (
+                <button
+                  type="button"
+                  onClick={onOpenCreate}
+                  title="New Document, Excel Sheet, or Template"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span className="hidden sm:inline">New / Template</span>
+                </button>
+              )}
               <button
                 onClick={saveWorkbook}
                 disabled={saving}

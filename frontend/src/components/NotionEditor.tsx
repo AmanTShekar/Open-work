@@ -12,6 +12,7 @@ import {
   Heading1,
   Heading2,
   List,
+  Plus,
   Check,
   CheckSquare,
   Clock,
@@ -40,9 +41,10 @@ interface NotionEditorProps {
   canEdit: boolean;
   onUpdated: (page: PageDTO) => void;
   onTrashed: (pageId: string) => void;
+  onOpenCreate?: () => void;
 }
 
-export function NotionEditor({ groupId, page, canEdit, onUpdated, onTrashed }: NotionEditorProps) {
+export function NotionEditor({ groupId, page, canEdit, onUpdated, onTrashed, onOpenCreate }: NotionEditorProps) {
   const [title, setTitle] = useState(page.title);
   const [icon, setIcon] = useState(() => normalizePageIconKey(page.icon, page.doc_type));
   const [saving, setSaving] = useState(false);
@@ -246,6 +248,17 @@ export function NotionEditor({ groupId, page, canEdit, onUpdated, onTrashed }: N
           {!dirty && savedAt && <span className="text-[13px] text-zinc-400">Saved {savedAt}</span>}
           {canEdit && (
             <>
+              {onOpenCreate && (
+                <button
+                  type="button"
+                  onClick={onOpenCreate}
+                  title="New Document, Excel Sheet, or Template"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span className="hidden sm:inline">New / Template</span>
+                </button>
+              )}
               <button
                 onClick={saveNow}
                 disabled={saving}

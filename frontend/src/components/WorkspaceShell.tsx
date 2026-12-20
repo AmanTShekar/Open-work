@@ -22,7 +22,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Plus,
-  Rocket,
   Search,
   Settings,
   Shield,
@@ -32,11 +31,11 @@ import {
   Trash2,
   UserPlus,
   Users,
-  Wrench,
   X,
   Zap,
 } from "lucide-react";
 import { api, buildWebSocketURL, tryRefreshSession } from "@/lib/api";
+import { getDocTemplateById } from "@/lib/docTemplates";
 import { resolveDMPreviewReceipt } from "@/lib/dmReadReceipts";
 import { getSearchKindMeta, parseSnippetHighlights } from "@/lib/searchUtils";
 import { usePresenceAutomation } from "@/hooks/usePresenceAutomation";
@@ -47,6 +46,7 @@ import {
   mergePresenceSettings,
 } from "@/lib/presenceEngine";
 import { ActiveMembersList } from "./ActiveMembersList";
+import { DocCreateModal, type DocCreateRequest } from "./DocCreateModal";
 import { RoleBadge, RoleIdentityIcon } from "./IdentityBadges";
 import { OpenWorkLogo } from "./OpenWorkLogo";
 import { OpenWorkStatusScreen } from "./OpenWorkStatusScreen";
@@ -248,7 +248,11 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   }>({ dm: false, groups: false, workspace: false, docs: false });
   const statusTriggerRef = useRef<HTMLButtonElement>(null);
   const [inspectUserId, setInspectUserId] = useState<string>("");
-  const [showTemplateMenu, setShowTemplateMenu] = useState(false);
+  const [docCreateModal, setDocCreateModal] = useState<{
+    open: boolean;
+    parentId: string | null;
+    filter: "all" | "doc" | "sheet";
+  }>({ open: false, parentId: null, filter: "all" });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -719,7 +723,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   useEffect(() => {
     if (activeGroupId) {
       setMediaTaskFilter("");
-      setShowTemplateMenu(false);
+      setDocCreateModal((prev) => (prev.open ? { ...prev, open: false } : prev));
       loadGroupData(activeGroupId).catch(() => {});
     }
   }, [activeGroupId]);
@@ -751,7 +755,6 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       } else if (e.key === "Escape") {
         setShowPalette(false);
         setShowNotifications(false);
-        setShowTemplateMenu(false);
         setMobileMenuOpen(false);
       }
     }
@@ -929,77 +932,43 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     const res = await api.getPage(activeGroupId, pageId);
     setActivePage(res.page);
     setTab("doc");
+    setMobileMenuOpen(false);
+  }
+
+  function openDocCreateModal(parentId: string | null = null, filter: "all" | "doc" | "sheet" = "all") {
+    setDocCreateModal({ open: true, parentId, filter });
+  }
+
+  async function handleCreateDocOrSheet(payload: DocCreateRequest) {
+    if (!activeGroupId) return;
+    const res = await api.createPage(activeGroupId, {
+      title: payload.title,
+      icon: payload.icon,
+      parent_id: payload.parentId,
+      doc_type: payload.docType,
+      content_json: payload.contentJson,
+    });
+    setPages((prev) => [res.page, ...prev]);
+    setActivePage(res.page);
+    setTab("doc");
+    setMobileMenuOpen(false);
   }
 
   async function handleCreatePage(parentId: string | null = null, docType: "doc" | "sheet" = "doc") {
     if (!activeGroupId) return;
     const isSheet = docType === "sheet";
-    const res = await api.createPage(activeGroupId, {
+    const blankTpl = getDocTemplateById(isSheet ? "blank-sheet" : "blank-doc");
+    await handleCreateDocOrSheet({
       title: isSheet ? "Untitled Sheet" : parentId ? "Sub-page" : "Untitled Page",
       icon: isSheet ? "sheet" : "doc",
-      parent_id: parentId,
-      doc_type: docType,
+      docType,
+      parentId,
+      contentJson: blankTpl
+        ? blankTpl.createContent()
+        : isSheet
+          ? { sheets: [{ name: "Sheet1", celldata: [] }] }
+          : { type: "doc", content: [{ type: "paragraph" }] },
     });
-    setPages((prev) => [res.page, ...prev]);
-    setActivePage(res.page);
-    setTab("doc");
-  }
-
-  async function handleCreateStarterTemplate(kind: "sprint" | "shoot" | "postmortem") {
-    if (!activeGroupId) return;
-    setShowTemplateMenu(false);
-    const templates = {
-      sprint: {
-        title: "Sprint Planning & Kickoff",
-        icon: "rocket",
-        content_json: {
-          type: "doc",
-          content: [
-            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Sprint Goals & Deliverables" }] },
-            { type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Confirm engineering #TASK priorities" }] }] }] },
-            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Risks & Blockers" }] },
-            { type: "paragraph", content: [{ type: "text", text: "List cross-team dependencies here..." }] },
-          ],
-        },
-      },
-      shoot: {
-        title: "Video Shoot & Review Checklist",
-        icon: "film",
-        content_json: {
-          type: "doc",
-          content: [
-            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Pre-Production & Upload Steps" }] },
-            { type: "taskList", content: [
-              { type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Upload raw cut v1 to Media Hub" }] }] },
-              { type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Generate Client Review link with expiry" }] }] },
-            ] },
-          ],
-        },
-      },
-      postmortem: {
-        title: "Engineering Bug & Incident Postmortem",
-        icon: "wrench",
-        content_json: {
-          type: "doc",
-          content: [
-            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Root Cause Summary" }] },
-            { type: "paragraph", content: [{ type: "text", text: "Commit SHA / PR # and impact window..." }] },
-            { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Action Items" }] },
-            { type: "taskList", content: [{ type: "taskItem", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text: "Add regression test coverage" }] }] }] },
-          ],
-        },
-      },
-    } as const;
-    const tpl = templates[kind];
-    const res = await api.createPage(activeGroupId, {
-      title: tpl.title,
-      icon: tpl.icon,
-      doc_type: "doc",
-      content_json: tpl.content_json,
-    });
-    setPages((prev) => [res.page, ...prev]);
-    setActivePage(res.page);
-    setTab("doc");
   }
 
   async function requestDesktopPush() {
@@ -1130,13 +1099,14 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               </button>
               {canEditDocs && depth < 3 && (
                 <button
+                  type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleCreatePage(p.id);
+                    openDocCreateModal(p.id, "all");
                   }}
-                  aria-label={`Add sub-page under ${p.title}`}
-                  title="Add sub-page"
-                  className="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-zinc-700 text-zinc-400 hover:text-white transition"
+                  aria-label={`New sub-page, sheet, or template under ${p.title}`}
+                  title="New sub-page, sheet, or template"
+                  className="opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-zinc-700 text-zinc-400 hover:text-white transition"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
@@ -1853,7 +1823,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
 
               {/* Docs & Sheets Tree */}
               <div>
-                <div className="flex items-center justify-between px-2 mb-2 relative">
+                <div className="flex items-center justify-between px-2 mb-2">
                   <button
                     type="button"
                     onClick={() => toggleSidebarSection("docs")}
@@ -1868,54 +1838,58 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     <span>Docs &amp; Sheets ({pages.length})</span>
                   </button>
                   {canEditDocs && (
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => setShowTemplateMenu((v) => !v)}
-                        aria-label="Create from Starter Template"
-                        className="p-1.5 rounded-lg hover:bg-zinc-800 text-amber-300 transition"
-                        title="Create from Starter Template"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleCreatePage(null, "sheet")}
-                        aria-label="New Excel Sheet"
-                        className="p-1.5 rounded-lg hover:bg-zinc-800 text-emerald-400 transition"
-                        title="New Excel Sheet"
-                      >
-                        <FileSpreadsheet className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => handleCreatePage(null, "doc")}
-                        aria-label="New Page"
-                        className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
-                        title="New Page"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                  {showTemplateMenu && (
-                    <div className="absolute right-0 top-8 z-30 w-56 rounded-xl border border-zinc-700 bg-zinc-900 p-2 shadow-2xl text-[13px] space-y-1">
-                      <div className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Starter Templates</div>
-                      <button onClick={() => handleCreateStarterTemplate("sprint")} className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100 flex items-center gap-2">
-                        <Rocket className="w-4 h-4 text-sky-400" /> Sprint Board Doc
-                      </button>
-                      <button onClick={() => handleCreateStarterTemplate("shoot")} className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100 flex items-center gap-2">
-                        <Film className="w-4 h-4 text-pink-400" /> Video Shoot Checklist
-                      </button>
-                      <button onClick={() => handleCreateStarterTemplate("postmortem")} className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100 flex items-center gap-2">
-                        <Wrench className="w-4 h-4 text-amber-400" /> Incident Postmortem
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openDocCreateModal(null, "all")}
+                      aria-label="New Document, Excel Sheet, or Template"
+                      className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+                      title="New Document, Excel Sheet, or Template"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
                   )}
                 </div>
                 {!collapsedSections.docs && (
-                  <div className="space-y-0.5">
-                    {renderPageTree(null, 0)}
-                    {pages.length === 0 && (
-                      <p className="px-2.5 text-xs text-zinc-400">No pages yet.</p>
+                  <div className="space-y-1.5">
+                    {canEditDocs && (
+                      <div className="grid grid-cols-3 gap-1 px-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleCreatePage(null, "doc")}
+                          title="Create blank Document"
+                          className="h-8 rounded-lg border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 hover:border-zinc-700 px-1.5 text-[11px] font-medium text-zinc-200 hover:text-white flex items-center justify-center gap-1 transition"
+                        >
+                          <FileText className="w-3 h-3 shrink-0 text-zinc-300" />
+                          <span className="truncate">Page</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleCreatePage(null, "sheet")}
+                          title="Create blank Excel Sheet"
+                          className="h-8 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] hover:bg-emerald-500/15 hover:border-emerald-500/40 px-1.5 text-[11px] font-medium text-emerald-300 flex items-center justify-center gap-1 transition"
+                        >
+                          <FileSpreadsheet className="w-3 h-3 shrink-0" />
+                          <span className="truncate">Sheet</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openDocCreateModal(null, "all")}
+                          title="Browse Doc & Sheet Starter Templates"
+                          className="h-8 rounded-lg border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 hover:border-zinc-700 px-1.5 text-[11px] font-medium text-zinc-200 hover:text-white flex items-center justify-center gap-1 transition"
+                        >
+                          <Sparkles className="w-3 h-3 shrink-0 text-amber-300" />
+                          <span className="truncate">Template</span>
+                        </button>
+                      </div>
                     )}
+                    <div className="space-y-0.5">
+                      {renderPageTree(null, 0)}
+                      {pages.length === 0 && (
+                        <p className="px-2.5 py-1 text-xs text-zinc-400">
+                          No pages yet — pick Page, Sheet, or Template above.
+                        </p>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -2492,6 +2466,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     groupId={activeGroup.id}
                     page={activePage}
                     canEdit={canEditDocs}
+                    onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "sheet") : undefined}
                     onUpdated={(updated) => {
                       setActivePage(updated);
                       setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
@@ -2511,6 +2486,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     groupId={activeGroup.id}
                     page={activePage}
                     canEdit={canEditDocs}
+                    onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "doc") : undefined}
                     onUpdated={(updated) => {
                       setActivePage(updated);
                       setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
@@ -2527,15 +2503,40 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   />
                 )
               ) : (
-                <div className="p-12 text-center text-sm text-zinc-400 space-y-4">
-                  <p>No pages in {activeGroup.name} yet.</p>
+                <div className="max-w-lg mx-auto my-12 rounded-2xl border border-zinc-800/80 bg-zinc-900/35 p-8 text-center space-y-5">
+                  <div className="w-11 h-11 rounded-2xl border border-zinc-700/80 bg-zinc-900 flex items-center justify-center mx-auto text-zinc-200">
+                    <FileText className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-[16px] font-semibold text-white">
+                      No docs or sheets in {activeGroup.name} yet
+                    </h3>
+                    <p className="text-[13px] text-zinc-400">
+                      Start from a blank page, an Excel workbook, or a ready-made starter template.
+                    </p>
+                  </div>
                   {canEditDocs && (
-                    <div className="flex justify-center gap-3">
-                      <button onClick={() => handleCreatePage(null, "doc")} className="rounded-xl bg-white hover:bg-zinc-200 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition">
-                        + New Page
+                    <div className="flex flex-wrap justify-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleCreatePage(null, "doc")}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition"
+                      >
+                        <Plus className="w-4 h-4" /> Blank Doc
                       </button>
-                      <button onClick={() => handleCreatePage(null, "sheet")} className="rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2 text-[13px] font-medium text-emerald-300 transition">
-                        + New Excel Sheet
+                      <button
+                        type="button"
+                        onClick={() => void handleCreatePage(null, "sheet")}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-4 py-2 text-[13px] font-medium text-emerald-300 transition"
+                      >
+                        <FileSpreadsheet className="w-4 h-4" /> Blank Excel Sheet
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openDocCreateModal(null, "all")}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-4 py-2 text-[13px] font-medium text-zinc-200 transition"
+                      >
+                        <Sparkles className="w-4 h-4 text-amber-300" /> Browse Templates
                       </button>
                     </div>
                   )}
@@ -3014,6 +3015,15 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           </div>
         </div>
       )}
+
+      <DocCreateModal
+        open={docCreateModal.open}
+        pages={pages}
+        initialParentId={docCreateModal.parentId}
+        initialFilter={docCreateModal.filter}
+        onClose={() => setDocCreateModal((prev) => ({ ...prev, open: false }))}
+        onCreate={handleCreateDocOrSheet}
+      />
     </div>
   );
 }
