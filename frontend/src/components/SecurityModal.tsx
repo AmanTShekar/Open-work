@@ -331,11 +331,11 @@ export function SecurityModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-6xl h-full sm:h-[min(90vh,860px)] sm:rounded-2xl border border-zinc-800/90 bg-zinc-950 text-zinc-100 shadow-2xl overflow-hidden flex flex-col md:flex-row"
+        className="w-full max-w-6xl h-[100dvh] sm:h-[min(90dvh,860px)] sm:rounded-2xl border border-zinc-800/90 bg-zinc-950 text-zinc-100 shadow-2xl overflow-hidden flex flex-col md:flex-row"
       >
         {/* Discord-Style Left Navigation Rail */}
-        <aside className="w-full md:w-64 lg:w-72 shrink-0 bg-zinc-900/75 border-b md:border-b-0 md:border-r border-zinc-800/80 p-4 md:p-5 flex flex-col justify-between gap-4">
-          <div className="space-y-5">
+        <aside className="w-full md:w-64 lg:w-72 shrink-0 bg-zinc-900/75 border-b md:border-b-0 md:border-r border-zinc-800/80 p-3 sm:p-4 md:p-5 flex flex-col justify-between gap-3 md:gap-4">
+          <div className="space-y-3 md:space-y-5">
             {/* Compact Identity Card at top of Settings Rail */}
             <div className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800/80 bg-zinc-950/75 p-3">
               <div className="flex items-center gap-3 min-w-0">
@@ -357,7 +357,7 @@ export function SecurityModal({
               </button>
             </div>
 
-            <nav aria-label="User settings sections" role="tablist" className="flex md:flex-col gap-2 md:gap-5 overflow-x-auto pb-1 md:pb-0">
+            <nav aria-label="User settings sections" role="tablist" className="flex md:flex-col gap-2 md:gap-5 overflow-x-auto no-scrollbar pb-1 md:pb-0">
               {navSections.map((sec) => (
                 <div key={sec.groupLabel} className="flex md:flex-col gap-1.5 shrink-0 md:shrink">
                   <p className="hidden md:block px-2.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">
@@ -412,7 +412,7 @@ export function SecurityModal({
         </aside>
 
         {/* Main Content Canvas */}
-        <div className="flex-1 overflow-y-auto px-5 py-6 sm:px-8 sm:py-8 lg:px-10">
+        <div className="flex-1 overflow-y-auto px-4 py-5 sm:px-8 sm:py-8 lg:px-10">
           <div className="max-w-3xl mx-auto space-y-6">
             {/* Discord-style Content Header + Iconic ESC Button */}
             <div className="flex items-start justify-between gap-4 pb-5 border-b border-zinc-800/80">

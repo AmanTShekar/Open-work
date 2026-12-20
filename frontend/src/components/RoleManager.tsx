@@ -339,21 +339,21 @@ export function RoleManager({
   const activeRoleMembers = activeRole ? members.filter((m) => m.role_id === activeRole.id) : [];
 
   return (
-    <div className="p-6 sm:p-8 max-w-6xl mx-auto space-y-6">
+    <div className="p-3.5 sm:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
       {/* Top Discord-Style Server Settings Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-zinc-800/80">
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b border-zinc-800/80">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight text-white">Roles &amp; Members</h2>
-          <p className="text-sm text-zinc-400 mt-1">
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Roles &amp; Members</h2>
+          <p className="text-xs sm:text-sm text-zinc-400 mt-1">
             Manage group roles, granular channel &amp; asset permissions, and member access — Discord style.
           </p>
         </div>
 
-        <div className="inline-flex rounded-xl border border-zinc-800 bg-zinc-900/90 p-1 text-[13px]">
+        <div className="inline-flex w-full sm:w-auto rounded-xl border border-zinc-800 bg-zinc-900/90 p-1 text-[13px]">
           <button
             type="button"
             onClick={() => setSectionTab("roles")}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 font-medium transition ${
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-lg px-3.5 min-h-[38px] font-medium transition ${
               sectionTab === "roles" ? "bg-white text-zinc-950 font-semibold shadow-sm" : "text-zinc-300 hover:text-white"
             }`}
           >
@@ -366,7 +366,7 @@ export function RoleManager({
           <button
             type="button"
             onClick={() => setSectionTab("members")}
-            className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 font-medium transition ${
+            className={`flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-lg px-3.5 min-h-[38px] font-medium transition ${
               sectionTab === "members" ? "bg-white text-zinc-950 font-semibold shadow-sm" : "text-zinc-300 hover:text-white"
             }`}
           >
@@ -869,8 +869,95 @@ export function RoleManager({
             )}
           </div>
 
-          {/* Discord Members Table */}
-          <div className="rounded-2xl border border-zinc-800/90 bg-zinc-900/40 overflow-x-auto">
+          {/* Mobile Members Cards */}
+          <div className="md:hidden space-y-2.5">
+            {filteredMembers.map((m) => {
+              const u = userMap.get(m.user_id);
+              return (
+                <div key={m.user_id} className="rounded-2xl border border-zinc-800/90 bg-zinc-900/50 p-3.5 space-y-3">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <PersonalizedAvatar user={u} nameFallback={m.display_name} sizeClass="w-10 h-10" showStatusDot />
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <RoleIdentityIcon
+                            roleName={m.role_name}
+                            rolePosition={m.role_position}
+                            isOrgOwner={u?.is_org_owner}
+                            className="w-3.5 h-3.5"
+                          />
+                          <p className="text-sm font-semibold text-white truncate">{m.display_name}</p>
+                        </div>
+                        <p className="text-[11px] font-mono text-indigo-300 truncate">
+                          {u ? formatSpecialTag(u) : `@${m.username}`}
+                        </p>
+                        <p className="text-[11px] text-zinc-400 truncate mt-0.5">{m.email}</p>
+                      </div>
+                    </div>
+                  </div>
+
+                  {canManageUsers ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 min-h-[42px]">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: m.role_color || "#6366f1" }}
+                      />
+                      <select
+                        aria-label={`Change role for ${m.display_name}`}
+                        value={m.role_id}
+                        onChange={(e) => void handleQuickMemberRoleChange(m.user_id, e.target.value)}
+                        className="flex-1 bg-transparent text-base sm:text-xs text-zinc-100 focus:outline-none"
+                      >
+                        {sortedRoles.map((r) => (
+                          <option key={r.id} value={r.id} className="bg-zinc-950">
+                            {r.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <RoleBadge
+                      roleName={m.role_name}
+                      roleColor={m.role_color}
+                      rolePosition={m.role_position}
+                      isOrgOwner={u?.is_org_owner}
+                    />
+                  )}
+
+                  {((onStartDM && m.user_id !== currentUserId) || (canManageUsers && m.user_id !== currentUserId)) && (
+                    <div className="flex items-center gap-2">
+                      {onStartDM && m.user_id !== currentUserId && (
+                        <button
+                          type="button"
+                          onClick={() => onStartDM(m.user_id)}
+                          className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5 text-indigo-300" /> Message
+                        </button>
+                      )}
+                      {canManageUsers && m.user_id !== currentUserId && (
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveMember(m.user_id)}
+                          className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-500/30 bg-red-500/10 text-xs font-medium text-red-300"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Remove
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {filteredMembers.length === 0 && (
+              <p className="rounded-2xl border border-zinc-800 bg-zinc-900/40 px-4 py-8 text-center text-xs text-zinc-500">
+                No members match your filter.
+              </p>
+            )}
+          </div>
+
+          {/* Discord Members Table (Desktop) */}
+          <div className="hidden md:block rounded-2xl border border-zinc-800/90 bg-zinc-900/40 overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="border-b border-zinc-800/80 bg-zinc-950/60 text-[11px] uppercase tracking-wider text-zinc-400">
                 <tr>

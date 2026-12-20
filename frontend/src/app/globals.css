@@ -80,6 +80,15 @@
   scrollbar-gutter: stable;
 }
 
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* Clean TipTap / Notion-style editor styling */
 .ProseMirror {
   font-size: 0.96875rem;

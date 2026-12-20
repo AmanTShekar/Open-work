@@ -1146,9 +1146,21 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   }
 
   const unreadCount = notifications.filter((n) => !n.read_at).length;
+  const mobileTabTitle: Record<MainTab, string> = {
+    chat: activeGroup?.name || "Group Chat",
+    dm: "Direct Messages",
+    doc: activePage?.title || "Docs & Sheets",
+    tasks: "Issues & Sprints",
+    media: "Media & Files",
+    git: "Git Code Hub",
+    automations: "Automations",
+    roles: "Roles & Members",
+    trash: "Trash & Archive",
+    admin: "Owner Admin",
+  };
 
   return (
-    <div className="h-screen flex bg-zinc-950 text-zinc-100 overflow-hidden relative">
+    <div className="h-[100dvh] flex bg-zinc-950 text-zinc-100 overflow-hidden relative">
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-30 bg-black/60 md:hidden"
@@ -2188,28 +2200,90 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           </div>
         )}
         {/* Mobile PWA Top Header */}
-        <div className="md:hidden px-4 py-2.5 border-b border-zinc-800/80 bg-zinc-900/60 flex items-center justify-between gap-2">
-          <button
-            onClick={() => setMobileMenuOpen(true)}
-            className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-200"
-            aria-label="Open Workspace Menu"
-          >
-            <Menu className="w-5 h-5" />
-          </button>
-          <span className="inline-flex items-center gap-2 text-xs font-semibold truncate">
-            <OpenWorkLogo size={22} />
-            <span className="truncate">{activeGroup?.name || "OpenWork"}</span>
-          </span>
-          <button
-            onClick={() => setShowPalette(true)}
-            className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400"
-            aria-label="Search"
-          >
-            <Search className="w-4 h-4" />
-          </button>
+        <div className="md:hidden px-3 py-2 border-b border-zinc-800/80 bg-zinc-900/75 backdrop-blur flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-200 shrink-0"
+              aria-label="Open Workspace Menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 min-w-0">
+              <OpenWorkLogo size={22} />
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-white truncate leading-tight">
+                  {mobileTabTitle[tab] || activeGroup?.name || "OpenWork"}
+                </p>
+                {activeGroup && tab !== "admin" && tab !== "dm" && (
+                  <p className="text-[10px] text-zinc-400 truncate leading-tight">{activeGroup.name}</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (!selectedChatChannelId && dms.length > 0) setSelectedChatChannelId(dms[0].id);
+                setTab("dm");
+              }}
+              aria-label="Direct Messages"
+              title="Direct Messages"
+              className={`relative p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl transition ${
+                tab === "dm" ? "bg-white text-zinc-950" : "hover:bg-zinc-800 text-zinc-300"
+              }`}
+            >
+              <MessageCircle className="w-4 h-4" />
+              {totalUnreadDMs > 0 && (
+                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-indigo-500 text-[9px] font-bold text-white flex items-center justify-center">
+                  {totalUnreadDMs > 9 ? "9+" : totalUnreadDMs}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowNotifications((v) => !v)}
+              aria-label="Notifications"
+              title="Notifications"
+              className="relative p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-300"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-500 text-[9px] font-bold text-zinc-950 flex items-center justify-center">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
+            </button>
+            {user.is_org_owner && (
+              <button
+                type="button"
+                onClick={() => setTab("admin")}
+                aria-label="Owner Admin"
+                title="Owner Admin"
+                className={`p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl transition ${
+                  tab === "admin"
+                    ? "bg-amber-400 text-zinc-950"
+                    : "hover:bg-zinc-800 text-amber-300"
+                }`}
+              >
+                <ShieldAlert className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowPalette(true)}
+              className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-300"
+              aria-label="Search"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+          </div>
         </div>
         <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
-        <main className="flex-1 overflow-y-auto min-w-0">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
         {workspaceLoading && groups.length === 0 ? (
           <OpenWorkStatusScreen
             fullScreen={false}

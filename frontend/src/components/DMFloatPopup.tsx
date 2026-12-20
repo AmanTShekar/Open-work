@@ -239,7 +239,7 @@ export function DMFloatPopup({
 
   return (
     <div
-      className={`fixed right-4 ${bottomOffsetClass} z-40 w-[372px] max-w-[calc(100vw-2rem)] rounded-2xl border border-zinc-700/90 bg-[#0b0b0e] shadow-2xl shadow-black/80 overflow-hidden flex flex-col backdrop-blur`}
+      className={`fixed right-3 left-3 sm:left-auto sm:right-4 ${bottomOffsetClass} z-40 sm:w-[372px] max-h-[80dvh] rounded-2xl border border-zinc-700/90 bg-[#0b0b0e] shadow-2xl shadow-black/80 overflow-hidden flex flex-col backdrop-blur`}
       role="dialog"
       aria-label={`Direct message with ${title}`}
     >
@@ -339,7 +339,7 @@ export function DMFloatPopup({
       {!minimized && (
         <>
           {/* Messages */}
-          <div className="h-[360px] overflow-y-auto px-3.5 py-3.5 space-y-2 bg-[#0b0b0e]">
+          <div className="h-[min(360px,46dvh)] overflow-y-auto px-3.5 py-3.5 space-y-2 bg-[#0b0b0e]">
             {loading && <p className="text-[13px] text-zinc-400 text-center py-8">Loading messages...</p>}
             {!loading && messages.length === 0 && activeTypers.length === 0 && (
               <p className="text-[13px] text-zinc-400 text-center py-8">

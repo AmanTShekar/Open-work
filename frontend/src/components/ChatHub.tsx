@@ -472,6 +472,7 @@ export function ChatHub({
   const [previewSizeMode, setPreviewSizeMode] = useState<"default" | "large" | "fullscreen">("default");
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [channelRailCollapsed, setChannelRailCollapsed] = useState(false);
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [railSections, setRailSections] = useState<{
     channels: boolean;
     voice: boolean;
@@ -1744,7 +1745,7 @@ export function ChatHub({
   const filteredPages = pages.filter((p) => !pq || p.title.toLowerCase().includes(pq));
 
   return (
-    <div className="h-full flex overflow-hidden">
+    <div className="h-full flex overflow-hidden relative">
       {/* Hidden Multi-File Input */}
       <input
         ref={fileInputRef}
@@ -1754,15 +1755,37 @@ export function ChatHub({
         className="hidden"
       />
 
+      {mobileRailOpen && (
+        <div
+          className="fixed inset-0 z-30 bg-black/65 md:hidden"
+          onClick={() => setMobileRailOpen(false)}
+        />
+      )}
+
       {/* Channels & Work Rail (Group mode) OR Dedicated DM List (DM mode) */}
       <nav
         aria-label={mode === "group" ? "Group channels and rooms" : "Direct message conversations"}
-        className={`shrink-0 border-zinc-800/80 bg-[#0d0d11] flex flex-col overflow-y-auto ow-scroll-gutter transition-all duration-200 ${
+        className={`border-zinc-800/80 bg-[#0d0d11] flex flex-col overflow-y-auto ow-scroll-gutter transition-all duration-200 fixed inset-y-0 left-0 z-40 w-[290px] max-w-[85vw] shadow-2xl md:shadow-none md:static md:translate-x-0 md:shrink-0 ${
+          mobileRailOpen ? "translate-x-0 p-3.5 space-y-5 border-r" : "-translate-x-full md:translate-x-0"
+        } ${
           channelRailCollapsed
-            ? "w-0 p-0 border-r-0 overflow-hidden opacity-0 pointer-events-none"
-            : "w-[236px] lg:w-[256px] border-r p-3.5 space-y-5"
+            ? "md:w-0 md:p-0 md:border-r-0 md:overflow-hidden md:opacity-0 md:pointer-events-none"
+            : "md:w-[236px] lg:w-[256px] md:border-r md:p-3.5 md:space-y-5"
         }`}
       >
+        <div className="md:hidden flex items-center justify-between pb-2 border-b border-zinc-800/80">
+          <span className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
+            {mode === "dm" ? "Direct Messages" : "Channels & Rooms"}
+          </span>
+          <button
+            type="button"
+            onClick={() => setMobileRailOpen(false)}
+            aria-label="Close channels menu"
+            className="p-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
         {mode === "group" && (
           <>
             <div>
@@ -1812,7 +1835,10 @@ export function ChatHub({
                       <button
                         type="button"
                         aria-current={ch.id === activeChannelId ? "page" : undefined}
-                        onClick={() => setActiveChannelId(ch.id)}
+                        onClick={() => {
+                          setActiveChannelId(ch.id);
+                          setMobileRailOpen(false);
+                        }}
                         className="flex-1 min-h-[36px] flex items-center gap-2.5 px-3 py-2 text-[13.5px] min-w-0 text-left rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                       >
                         {ch.visibility === "private" ? (
@@ -1831,7 +1857,7 @@ export function ChatHub({
                         }}
                         title="Channel options (or right-click)"
                         aria-label={`${ch.name} options`}
-                        className="opacity-0 group-hover/ch:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-zinc-700/70 text-zinc-300 hover:text-white transition shrink-0"
+                        className="opacity-75 md:opacity-0 md:group-hover/ch:opacity-100 focus:opacity-100 p-1.5 rounded-lg hover:bg-zinc-700/70 text-zinc-300 hover:text-white transition shrink-0"
                       >
                         <MoreVertical className="w-3.5 h-3.5" />
                       </button>
@@ -1901,6 +1927,7 @@ export function ChatHub({
                         disabled={!canVoiceConnect}
                         onClick={() => {
                           setVoicePreview(null);
+                          setMobileRailOpen(false);
                           onJoinVoice(vc);
                         }}
                         onMouseEnter={(e) => openVoicePreviewCard(vc, e.currentTarget)}
@@ -2161,7 +2188,10 @@ export function ChatHub({
                   return (
                     <button
                       key={dm.id}
-                      onClick={() => setActiveChannelId(dm.id)}
+                      onClick={() => {
+                        setActiveChannelId(dm.id);
+                        setMobileRailOpen(false);
+                      }}
                       className={`w-full flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-xs text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
                         dm.id === activeChannelId
                           ? "bg-zinc-800 text-white font-medium"
@@ -2318,7 +2348,7 @@ export function ChatHub({
 
         {activeChannel ? (
           <>
-            <div className="px-6 py-3.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 bg-[#0b0b0e]">
+            <div className="px-3.5 sm:px-6 py-3 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-2.5 bg-[#0b0b0e]">
               {(() => {
                 const isDM = activeChannel.kind === "dm";
                 const otherIds = isDM
@@ -2335,11 +2365,22 @@ export function ChatHub({
                   <div className="flex items-center gap-2.5 min-w-0">
                     <button
                       type="button"
+                      onClick={() => setMobileRailOpen((v) => !v)}
+                      aria-expanded={mobileRailOpen}
+                      aria-label={mode === "dm" ? "Open DM conversations" : "Open channels & voice rooms"}
+                      title={mode === "dm" ? "Conversations" : "Channels & voice rooms"}
+                      className="md:hidden px-2.5 py-1.5 min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <PanelLeftOpen className="w-4 h-4" />
+                      <span>{mode === "dm" ? "DMs" : "Channels"}</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setChannelRailCollapsed((v) => !v)}
                       aria-expanded={!channelRailCollapsed}
                       aria-label={channelRailCollapsed ? "Show channels rail" : "Hide channels rail"}
                       title={channelRailCollapsed ? "Show channels & rooms sidebar" : "Hide channels & rooms sidebar"}
-                      className="p-2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                      className="hidden md:inline-flex p-2 min-h-[36px] min-w-[36px] items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                     >
                       {channelRailCollapsed ? (
                         <PanelLeftOpen className="w-4 h-4" />
@@ -2949,7 +2990,7 @@ export function ChatHub({
 
               {/* @ Mention Suggestions */}
               {mentionSuggestions.length > 0 && (
-                <div className="absolute left-5 bottom-16 z-30 w-72 rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 shadow-2xl space-y-0.5 text-xs">
+                <div className="absolute left-3 right-3 sm:left-5 sm:right-auto bottom-16 z-30 sm:w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-zinc-700 bg-zinc-900 p-1.5 shadow-2xl space-y-0.5 text-xs">
                   <div className="px-2 py-1 text-[10px] uppercase tracking-wider text-zinc-400">
                     Mention Teammate
                   </div>
@@ -2981,7 +3022,7 @@ export function ChatHub({
               {/* # Tag Tasks / Files / Docs Autocomplete */}
               {hashTagFilter !== null &&
                 (hashTaskMatches.length > 0 || hashAssetMatches.length > 0 || hashPageMatches.length > 0) && (
-                  <div className="absolute left-5 bottom-16 z-30 w-80 max-h-72 overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-2 shadow-2xl space-y-2 text-xs">
+                  <div className="absolute left-3 right-3 sm:left-5 sm:right-auto bottom-16 z-30 sm:w-80 max-w-[calc(100vw-1.5rem)] max-h-72 overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900 p-2 shadow-2xl space-y-2 text-xs">
                     {hashTaskMatches.length > 0 && (
                       <div className="space-y-0.5">
                         <div className="px-2 py-0.5 text-[10px] uppercase tracking-wider text-zinc-500">
@@ -3196,7 +3237,7 @@ export function ChatHub({
 
               {/* Upload Access Policy Popover */}
               {showUploadScopeMenu && canAttachFiles && (
-                <div className="absolute left-5 bottom-16 z-30 w-80 max-w-[calc(100%-2.5rem)] rounded-xl border border-zinc-700 bg-zinc-900 p-3 shadow-2xl space-y-2.5 text-xs">
+                <div className="absolute left-3 right-3 sm:left-5 sm:right-auto bottom-16 z-30 sm:w-80 max-w-[calc(100vw-1.5rem)] rounded-xl border border-zinc-700 bg-zinc-900 p-3 shadow-2xl space-y-2.5 text-xs">
                   <div className="flex items-center justify-between border-b border-zinc-800 pb-1.5">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-100">
                       <Shield className="w-3.5 h-3.5 text-indigo-400" /> Who Can Access Chat Uploads
@@ -3358,17 +3399,30 @@ export function ChatHub({
             </div>
           </>
         ) : (
-          <div className="flex-1 flex items-center justify-center text-[15px] text-zinc-400">
-            Select a channel or Direct Message to start chatting.
+          <div className="flex-1 flex flex-col items-center justify-center p-6 text-center gap-3 text-[15px] text-zinc-400">
+            <p>Select a channel or Direct Message to start chatting.</p>
+            <button
+              type="button"
+              onClick={() => setMobileRailOpen(true)}
+              className="md:hidden inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-semibold text-zinc-950"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+              <span>{mode === "dm" ? "Browse Conversations" : "Browse Channels"}</span>
+            </button>
           </div>
         )}
       </div>
 
       {/* Right Side Drawer: Thread / Pinned Items / Search & Files */}
       {sidePanel !== "none" && (
+        <>
+        <div
+          className="fixed inset-0 z-30 bg-black/60 lg:hidden"
+          onClick={() => setSidePanel("none")}
+        />
         <aside
           aria-label="Conversation details drawer"
-          className="w-80 xl:w-96 border-l border-zinc-800/80 bg-[#0d0d11] flex flex-col"
+          className="fixed inset-y-0 right-0 z-40 w-full max-w-sm shadow-2xl lg:shadow-none lg:static lg:w-80 xl:w-96 border-l border-zinc-800/80 bg-[#0d0d11] flex flex-col"
         >
           {sidePanel === "thread" && threadParent && (
             <>
@@ -3576,6 +3630,7 @@ export function ChatHub({
             </>
           )}
         </aside>
+        </>
       )}
 
       {/* Lightbox File Preview Modal */}

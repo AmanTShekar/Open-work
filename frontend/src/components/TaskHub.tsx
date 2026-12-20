@@ -1606,9 +1606,73 @@ export function TaskHub({
         </div>
       )}
 
-      {/* List View */}
+      {/* List View: Mobile Cards + Desktop Table */}
       {view === "list" && (
-        <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] overflow-x-auto ow-scroll-gutter">
+        <>
+          <div className="md:hidden space-y-2.5">
+            {filteredIssues.map((t) => {
+              const sp = t.sprint_id ? sprints.find((s) => s.id === t.sprint_id) : null;
+              return (
+                <div key={t.id} className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <IssueTypeBadge issueType={t.issue_type} />
+                      <button type="button" onClick={() => setActiveIssueId(t.id)} className="font-mono text-xs font-semibold text-sky-300">
+                        {t.code}
+                      </button>
+                      <span className={`border px-2 py-0.5 rounded-full uppercase text-[10px] font-semibold ${PRIORITY_BADGE[t.priority]}`}>
+                        {t.priority}
+                      </span>
+                    </div>
+                    {t.story_points !== null && t.story_points !== undefined && (
+                      <span className="font-mono text-[11px] rounded bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 text-zinc-200">
+                        {t.story_points} pts
+                      </span>
+                    )}
+                  </div>
+
+                  <button type="button" onClick={() => setActiveIssueId(t.id)} className="block w-full text-left text-sm font-semibold text-white">
+                    {t.title}
+                  </button>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                    <span>{sp ? sp.name : "Backlog"}</span>
+                    <span className={isOverdue(t) ? "text-red-300 font-semibold" : ""}>
+                      {t.due_at ? `Due ${new Date(t.due_at).toLocaleDateString()}` : "No due date"}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 pt-0.5">
+                    <select
+                      aria-label={`Change status for ${t.code}`}
+                      disabled={!canManage}
+                      value={t.status}
+                      onChange={(e) => moveStatus(t.id, e.target.value as TaskStatus)}
+                      className="flex-1 min-h-[40px] rounded-xl bg-zinc-900 border border-zinc-800 px-3 text-base sm:text-xs text-zinc-100"
+                    >
+                      {COLUMNS.map((c) => (
+                        <option key={c.key} value={c.key}>{c.label}</option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => setActiveIssueId(t.id)}
+                      className="min-h-[40px] inline-flex items-center rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3.5 text-xs font-medium text-zinc-100"
+                    >
+                      Open
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+            {filteredIssues.length === 0 && (
+              <div className="rounded-2xl border border-zinc-800 bg-[#0d0d11] p-6 text-center text-sm text-zinc-400">
+                No issues match the current filters.
+              </div>
+            )}
+          </div>
+
+          <div className="hidden md:block rounded-2xl border border-zinc-800 bg-[#0d0d11] overflow-x-auto ow-scroll-gutter">
           <table className="w-full text-left text-[13px] min-w-[820px]">
             <thead className="bg-zinc-900/90 text-zinc-300 border-b border-zinc-800">
               <tr>
@@ -1691,7 +1755,8 @@ export function TaskHub({
               )}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
 
       {/* Deadlines View */}
