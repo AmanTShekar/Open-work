@@ -18,6 +18,7 @@ import {
   Layers,
   Link2,
   List as ListIcon,
+  ListTodo,
   MessageSquare,
   Paperclip,
   Play,
@@ -29,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { getVisibleTaskTags } from "@/lib/notionTasks";
 import {
   DEFAULT_JIRA_FILTERS,
   ISSUE_TYPE_META,
@@ -49,6 +51,12 @@ import type {
 import { IssueTypeBadge, JiraIssueIcon } from "./JiraIssueIcon";
 import { JiraIssueModal } from "./JiraIssueModal";
 import { JiraSyncModal } from "./JiraSyncModal";
+import {
+  DeadlinesCalendarHub,
+  InlineAssigneePicker,
+  InlineDeadlinePicker,
+  NotionTaskDatabaseView,
+} from "./NotionTaskViews";
 import {
   CompleteSprintModal,
   ImportJiraCsvModal,
@@ -89,7 +97,7 @@ export function TaskHub({
   onTasksChanged,
   onOpenTaskMedia,
 }: TaskHubProps) {
-  const [view, setView] = useState<"kanban" | "backlog" | "list" | "deadlines">("kanban");
+  const [view, setView] = useState<"notion" | "kanban" | "backlog" | "list" | "deadlines">("kanban");
   const [sprints, setSprints] = useState<SprintDTO[]>([]);
   const [filters, setFilters] = useState<JiraFilterState>(DEFAULT_JIRA_FILTERS);
   const [boardShowAll, setBoardShowAll] = useState(false);
@@ -335,6 +343,49 @@ export function TaskHub({
     }
   }
 
+  async function handleQuickNotionCreate(payload: {
+    title: string;
+    assignee_ids: string[];
+    due_at: string | null;
+    priority: TaskPriority;
+  }) {
+    setError("");
+    try {
+      await api.createTask(groupId, {
+        title: payload.title,
+        issue_type: "task",
+        status: "todo",
+        priority: payload.priority,
+        due_at: payload.due_at,
+        assignee_ids: payload.assignee_ids,
+      });
+      refreshAll();
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : "Failed to create task");
+      throw ex;
+    }
+  }
+
+  async function handleInlineTaskPatch(
+    taskId: string,
+    patch: {
+      status?: TaskStatus;
+      priority?: TaskPriority;
+      assignee_ids?: string[];
+      has_assignees?: boolean;
+      due_at?: string | null;
+      clear_due_at?: boolean;
+    }
+  ) {
+    setError("");
+    try {
+      await api.updateTask(groupId, taskId, patch);
+      refreshAll();
+    } catch (ex) {
+      setError(ex instanceof Error ? ex.message : "Failed to update task");
+    }
+  }
+
   async function handleQuickColumnCreate(colStatus: TaskStatus) {
     const draft = quickColTitle.trim();
     if (!draft) return;
@@ -575,9 +626,9 @@ export function TaskHub({
                         </div>
                       )}
 
-                      {t.tags && t.tags.length > 0 && (
+                      {getVisibleTaskTags(t.tags).length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
-                          {t.tags.map((tag) => (
+                          {getVisibleTaskTags(t.tags).map((tag) => (
                             <span key={tag} className="rounded-md border border-indigo-500/25 bg-indigo-500/10 px-2 py-0.5 text-[11px] text-indigo-200">
                               #{tag}
                             </span>
@@ -844,10 +895,10 @@ export function TaskHub({
       <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-zinc-800/85">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Issues, Sprints &amp; Deadlines
+            Tasks, Issues &amp; Deadlines
           </h1>
           <p className="text-sm text-zinc-300 max-w-2xl leading-relaxed">
-            Plan sprints, link Epics &amp; subtasks, drag issues across lanes, and sync with Jira or Git cleanly.
+            Assign Notion-style tasks &amp; deadlines, plan Jira sprints, or schedule on the team calendar in one workspace.
           </p>
         </div>
 
@@ -906,10 +957,11 @@ export function TaskHub({
           <div role="tablist" aria-label="Issue views" className="inline-flex flex-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-[13px] gap-1">
             {(
               [
+                ["notion", "Notion Tasks", ListTodo, filteredIssues.length],
                 ["kanban", "Board", Kanban, boardIssues.length],
                 ["backlog", "Backlog", Layers, filteredIssues.filter((t) => !t.sprint_id).length],
                 ["list", "List", ListIcon, filteredIssues.length],
-                ["deadlines", "Deadlines", Calendar, dueCount],
+                ["deadlines", "Deadlines & Cal", Calendar, dueCount],
               ] as const
             ).map(([k, lbl, Icon, count]) => (
               <button
@@ -1289,6 +1341,19 @@ export function TaskHub({
         </form>
       )}
 
+      {/* Notion Tasks Inline Table & Quick Assign */}
+      {view === "notion" && (
+        <NotionTaskDatabaseView
+          tasks={filteredIssues}
+          users={users}
+          canManage={canManage}
+          onQuickCreate={handleQuickNotionCreate}
+          onUpdateTask={handleInlineTaskPatch}
+          onOpenIssue={(id) => setActiveIssueId(id)}
+          onOpenReminder={(id) => setReminderTaskId(id)}
+        />
+      )}
+
       {/* Active Sprint Banner & Progress + Board View */}
       {view === "kanban" && (
         <div className="space-y-4">
@@ -1635,11 +1700,25 @@ export function TaskHub({
                     {t.title}
                   </button>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
                     <span>{sp ? sp.name : "Backlog"}</span>
-                    <span className={isOverdue(t) ? "text-red-300 font-semibold" : ""}>
-                      {t.due_at ? `Due ${new Date(t.due_at).toLocaleDateString()}` : "No due date"}
-                    </span>
+                    <InlineAssigneePicker
+                      assigneeIds={t.assignee_ids}
+                      users={users}
+                      disabled={!canManage}
+                      compact
+                      onSave={(next) =>
+                        handleInlineTaskPatch(t.id, { assignee_ids: next, has_assignees: true })
+                      }
+                    />
+                    <InlineDeadlinePicker
+                      dueAt={t.due_at}
+                      status={t.status}
+                      disabled={!canManage}
+                      onSave={(nextDue) =>
+                        handleInlineTaskPatch(t.id, { due_at: nextDue, clear_due_at: nextDue === null })
+                      }
+                    />
                   </div>
 
                   <div className="flex items-center gap-2 pt-0.5">
@@ -1728,11 +1807,26 @@ export function TaskHub({
                       {t.story_points !== null && t.story_points !== undefined ? t.story_points : "—"}
                     </td>
                     <td className="px-4 py-3 text-zinc-300">{sp ? sp.name : "Backlog"}</td>
-                    <td className="px-4 py-3 text-zinc-300">
-                      {t.assignee_ids.map((id) => `@${userMap.get(id)?.username || "user"}`).join(", ") || "—"}
+                    <td className="px-3 py-3 text-zinc-300">
+                      <InlineAssigneePicker
+                        assigneeIds={t.assignee_ids}
+                        users={users}
+                        disabled={!canManage}
+                        compact
+                        onSave={(next) =>
+                          handleInlineTaskPatch(t.id, { assignee_ids: next, has_assignees: true })
+                        }
+                      />
                     </td>
-                    <td className={`px-4 py-3 whitespace-nowrap ${isOverdue(t) ? "text-red-300 font-semibold" : "text-zinc-300"}`}>
-                      {t.due_at ? new Date(t.due_at).toLocaleDateString() : "—"}
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <InlineDeadlinePicker
+                        dueAt={t.due_at}
+                        status={t.status}
+                        disabled={!canManage}
+                        onSave={(nextDue) =>
+                          handleInlineTaskPatch(t.id, { due_at: nextDue, clear_due_at: nextDue === null })
+                        }
+                      />
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <button
@@ -1759,66 +1853,17 @@ export function TaskHub({
         </>
       )}
 
-      {/* Deadlines View */}
+      {/* Notion-Style Deadlines Agenda & Team Calendar View */}
       {view === "deadlines" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filteredIssues
-            .filter((t) => t.due_at)
-            .sort((a, b) => new Date(a.due_at!).getTime() - new Date(b.due_at!).getTime())
-            .map((t) => (
-              <article key={t.id} className="flex flex-col justify-between gap-4 rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-5 hover:border-zinc-700 transition">
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <JiraIssueIcon issueType={t.issue_type} className="w-4 h-4 shrink-0" />
-                      <button type="button" onClick={() => setActiveIssueId(t.id)} className="font-mono text-xs font-semibold text-sky-300 hover:text-white">
-                        {t.code}
-                      </button>
-                      <span className={`border px-2 py-0.5 rounded-full uppercase text-[10px] font-semibold ${PRIORITY_BADGE[t.priority]}`}>
-                        {t.priority}
-                      </span>
-                    </div>
-                    {isOverdue(t) && (
-                      <span className="text-[10px] rounded-full border border-red-500/40 bg-red-500/15 text-red-200 px-2.5 py-0.5 font-semibold">
-                        OVERDUE
-                      </span>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveIssueId(t.id)}
-                    className="block w-full text-left text-[15px] font-semibold text-white hover:underline"
-                  >
-                    {t.title}
-                  </button>
-                  <p className="text-xs text-zinc-300">
-                    Due {new Date(t.due_at!).toLocaleString()} {t.recurrence_rule ? `· Repeats ${t.recurrence_rule}` : ""}
-                  </p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-zinc-800/80">
-                  <button
-                    type="button"
-                    onClick={() => setActiveIssueId(t.id)}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 px-3.5 py-1.5 text-xs font-semibold text-zinc-950 transition"
-                  >
-                    Open Issue
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setReminderTaskId(t.id)}
-                    className="min-h-[36px] inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 transition"
-                  >
-                    <Bell className="w-3.5 h-3.5 text-indigo-400" /> Remind Me
-                  </button>
-                </div>
-              </article>
-            ))}
-          {filteredIssues.filter((t) => t.due_at).length === 0 && (
-            <div className="col-span-full rounded-2xl border border-zinc-800 bg-[#0d0d11] p-10 text-center text-sm text-zinc-400">
-              No scheduled issue deadlines match the current filters.
-            </div>
-          )}
-        </div>
+        <DeadlinesCalendarHub
+          tasks={filteredIssues}
+          users={users}
+          canManage={canManage}
+          onQuickCreate={handleQuickNotionCreate}
+          onUpdateTask={handleInlineTaskPatch}
+          onOpenIssue={(id) => setActiveIssueId(id)}
+          onOpenReminder={(id) => setReminderTaskId(id)}
+        />
       )}
 
       {/* Jira Issue Detail Drawer / Modal */}

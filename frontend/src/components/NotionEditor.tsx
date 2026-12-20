@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TaskList from "@tiptap/extension-task-list";
@@ -8,13 +8,17 @@ import TaskItem from "@tiptap/extension-task-item";
 import Placeholder from "@tiptap/extension-placeholder";
 import {
   Bold,
+  Calendar,
+  CalendarPlus,
   Italic,
   Heading1,
   Heading2,
   List,
   Plus,
   Check,
+  CheckCircle2,
   CheckSquare,
+  Circle,
   Clock,
   Code,
   Copy,
@@ -31,7 +35,13 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import type { PageDTO, TrashTaskDTO } from "@/lib/types";
+import { formatDocChecklistLine, getLinkedDocId, makeDocTaskTag } from "@/lib/notionTasks";
+import type { PageDTO, TaskDTO, TaskPriority, TaskStatus, TrashTaskDTO, UserSummary } from "@/lib/types";
+import {
+  InlineAssigneePicker,
+  InlineDeadlinePicker,
+  QuickNotionTaskBar,
+} from "./NotionTaskViews";
 import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
 import { normalizePageIconKey, PAGE_ICON_OPTIONS, PageIcon } from "./PageIcon";
 
@@ -39,12 +49,29 @@ interface NotionEditorProps {
   groupId: string;
   page: PageDTO;
   canEdit: boolean;
+  users?: UserSummary[];
+  pageTasks?: TaskDTO[];
+  canManageTasks?: boolean;
   onUpdated: (page: PageDTO) => void;
   onTrashed: (pageId: string) => void;
   onOpenCreate?: () => void;
+  onTasksChanged?: () => void;
+  onOpenTask?: (taskId: string) => void;
 }
 
-export function NotionEditor({ groupId, page, canEdit, onUpdated, onTrashed, onOpenCreate }: NotionEditorProps) {
+export function NotionEditor({
+  groupId,
+  page,
+  canEdit,
+  users = [],
+  pageTasks = [],
+  canManageTasks = false,
+  onUpdated,
+  onTrashed,
+  onOpenCreate,
+  onTasksChanged,
+  onOpenTask,
+}: NotionEditorProps) {
   const [title, setTitle] = useState(page.title);
   const [icon, setIcon] = useState(() => normalizePageIconKey(page.icon, page.doc_type));
   const [saving, setSaving] = useState(false);
@@ -52,6 +79,9 @@ export function NotionEditor({ groupId, page, canEdit, onUpdated, onTrashed, onO
   const [savedAt, setSavedAt] = useState<string>("");
   const [error, setError] = useState("");
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
+  const [showTaskComposer, setShowTaskComposer] = useState(false);
+  const [selectedTaskDraft, setSelectedTaskDraft] = useState("");
+  const [insertChecklistLine, setInsertChecklistLine] = useState(true);
 
   const loadedPageIdRef = useRef<string>("");
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -198,6 +228,92 @@ export function NotionEditor({ groupId, page, canEdit, onUpdated, onTrashed, onO
       editor.chain().focus().deleteRange({ from: from - 1, to: from }).run();
     }
     action();
+  }
+
+  const linkedTasks = useMemo(
+    () => pageTasks.filter((t) => getLinkedDocId(t.tags) === page.id),
+    [pageTasks, page.id]
+  );
+
+  const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
+
+  function openPageTaskComposer() {
+    let selectionText = "";
+    if (editor) {
+      const { from, to } = editor.state.selection;
+      if (to > from) {
+        selectionText = editor.state.doc.textBetween(from, to, " ").trim().slice(0, 140);
+      }
+    }
+    setSelectedTaskDraft(selectionText);
+    setShowTaskComposer((prev) => !prev);
+  }
+
+  async function handleCreateDocTask(payload: {
+    title: string;
+    assignee_ids: string[];
+    due_at: string | null;
+    priority: TaskPriority;
+  }) {
+    setError("");
+    try {
+      await api.createTask(groupId, {
+        title: payload.title,
+        description: `Assigned from Notion page "${title || page.title}"`,
+        issue_type: "task",
+        status: "todo",
+        priority: payload.priority,
+        due_at: payload.due_at,
+        assignee_ids: payload.assignee_ids,
+        tags: [makeDocTaskTag(page.id)],
+      });
+      if (insertChecklistLine && canEdit && editor) {
+        const handles = payload.assignee_ids
+          .map((id) => userMap.get(id)?.username)
+          .filter((h): h is string => Boolean(h));
+        const formatted = formatDocChecklistLine(payload.title, handles, payload.due_at);
+        editor
+          .chain()
+          .focus()
+          .insertContent({
+            type: "taskList",
+            content: [
+              {
+                type: "taskItem",
+                attrs: { checked: false },
+                content: [{ type: "paragraph", content: [{ type: "text", text: formatted }] }],
+              },
+            ],
+          })
+          .run();
+        setDirty(true);
+      }
+      setSelectedTaskDraft("");
+      setShowTaskComposer(false);
+      onTasksChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to create page task");
+      throw e;
+    }
+  }
+
+  async function handleUpdateDocTask(
+    taskId: string,
+    patch: {
+      status?: TaskStatus;
+      assignee_ids?: string[];
+      has_assignees?: boolean;
+      due_at?: string | null;
+      clear_due_at?: boolean;
+    }
+  ) {
+    setError("");
+    try {
+      await api.updateTask(groupId, taskId, patch);
+      onTasksChanged?.();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to update page task");
+    }
   }
 
   return (
@@ -355,9 +471,34 @@ export function NotionEditor({ groupId, page, canEdit, onUpdated, onTrashed, onO
             <Quote className="w-4 h-4" />
           </button>
 
+          {canManageTasks && (
+            <button
+              type="button"
+              onClick={openPageTaskComposer}
+              className={`ml-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 h-8 text-xs font-medium transition ${
+                showTaskComposer
+                  ? "border-white bg-white text-zinc-950 font-semibold"
+                  : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200"
+              }`}
+              title="Assign a trackable task & deadline from this Notion page"
+            >
+              <CalendarPlus className="w-3.5 h-3.5" />
+              <span>Assign Task + Deadline</span>
+            </button>
+          )}
+
           {slashMenuOpen && (
             <div className="absolute left-0 top-12 z-20 w-60 rounded-xl border border-zinc-700 bg-zinc-900 p-2 shadow-2xl text-[13px] space-y-0.5">
               <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Insert Block</div>
+              {canManageTasks && (
+                <button
+                  type="button"
+                  onClick={() => insertSlashBlock(() => openPageTaskComposer())}
+                  className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-emerald-300 font-medium flex items-center gap-2"
+                >
+                  <CalendarPlus className="w-3.5 h-3.5" /> Assign Task + Deadline
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => insertSlashBlock(() => editor.chain().focus().toggleHeading({ level: 1 }).run())}
@@ -393,6 +534,122 @@ export function NotionEditor({ groupId, page, canEdit, onUpdated, onTrashed, onO
               >
                 Dismiss
               </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {(showTaskComposer || linkedTasks.length > 0) && (
+        <div className="my-4 rounded-2xl border border-zinc-800/85 bg-[#0d0d12] p-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-emerald-400" />
+              <span className="text-[13px] font-semibold text-white">
+                Page Tasks &amp; Deadlines ({linkedTasks.length})
+              </span>
+            </div>
+            {canManageTasks && (
+              <button
+                type="button"
+                onClick={openPageTaskComposer}
+                className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 transition"
+              >
+                {showTaskComposer ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                <span>{showTaskComposer ? "Close" : "Assign Task"}</span>
+              </button>
+            )}
+          </div>
+
+          {showTaskComposer && canManageTasks && (
+            <div className="space-y-2">
+              <QuickNotionTaskBar
+                users={users}
+                initialTitle={selectedTaskDraft}
+                placeholder="Describe task for this doc, pick assignees & deadline..."
+                submitLabel="Assign Task"
+                onSubmit={handleCreateDocTask}
+              />
+              {canEdit && (
+                <label className="inline-flex items-center gap-2 text-xs text-zinc-400 cursor-pointer px-1">
+                  <input
+                    type="checkbox"
+                    checked={insertChecklistLine}
+                    onChange={(e) => setInsertChecklistLine(e.target.checked)}
+                    className="rounded border-zinc-700 bg-zinc-900"
+                  />
+                  <span>Also insert checklist item with @assignee &amp; deadline into this page</span>
+                </label>
+              )}
+            </div>
+          )}
+
+          {linkedTasks.length > 0 && (
+            <div className="divide-y divide-zinc-800/75 rounded-xl border border-zinc-800/80 bg-zinc-950/60">
+              {linkedTasks.map((t) => {
+                const isDone = t.status === "done";
+                return (
+                  <div
+                    key={t.id}
+                    className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <button
+                        type="button"
+                        disabled={!canManageTasks}
+                        onClick={() =>
+                          void handleUpdateDocTask(t.id, { status: isDone ? "todo" : "done" })
+                        }
+                        aria-label={isDone ? `Reopen ${t.title}` : `Complete ${t.title}`}
+                        className="text-zinc-400 hover:text-emerald-400 transition shrink-0"
+                      >
+                        {isDone ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        ) : (
+                          <Circle className="w-4 h-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenTask?.(t.id)}
+                        className={`text-left text-[13px] font-medium hover:underline truncate ${
+                          isDone ? "line-through text-zinc-500" : "text-white"
+                        }`}
+                      >
+                        {t.title}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onOpenTask?.(t.id)}
+                        className="font-mono text-[11px] text-sky-400 hover:text-sky-300 shrink-0"
+                      >
+                        {t.code}
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                      <InlineAssigneePicker
+                        assigneeIds={t.assignee_ids}
+                        users={users}
+                        disabled={!canManageTasks}
+                        compact
+                        onSave={(next) =>
+                          handleUpdateDocTask(t.id, { assignee_ids: next, has_assignees: true })
+                        }
+                      />
+                      <InlineDeadlinePicker
+                        dueAt={t.due_at}
+                        status={t.status}
+                        disabled={!canManageTasks}
+                        onSave={(nextDue) =>
+                          handleUpdateDocTask(t.id, {
+                            due_at: nextDue,
+                            clear_due_at: nextDue === null,
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

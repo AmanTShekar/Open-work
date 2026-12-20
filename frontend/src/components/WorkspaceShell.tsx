@@ -1754,7 +1754,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                       style={navHighlightStyle(tab === "tasks")}
                       className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                     >
-                      <CheckSquare className="w-4 h-4 text-emerald-400" /> Issues &amp; Jira Board
+                      <CheckSquare className="w-4 h-4 text-emerald-400" /> Tasks &amp; Deadlines
                       <span className="ml-auto text-xs font-mono text-zinc-300">{tasks.length}</span>
                     </button>
                     {(canViewAssets || canAttachFiles || canEditAssets) && (
@@ -2486,7 +2486,15 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     groupId={activeGroup.id}
                     page={activePage}
                     canEdit={canEditDocs}
+                    users={allUsers}
+                    pageTasks={tasks}
+                    canManageTasks={canManageTasks}
                     onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "doc") : undefined}
+                    onTasksChanged={() => api.listTasks(activeGroup.id).then((r) => setTasks(r.tasks))}
+                    onOpenTask={(issueId) => {
+                      setTaskFocusRequest({ issueId, seq: Date.now() });
+                      setTab("tasks");
+                    }}
                     onUpdated={(updated) => {
                       setActivePage(updated);
                       setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));

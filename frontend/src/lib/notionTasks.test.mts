@@ -1,0 +1,99 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { TaskDTO } from "./types.ts";
+import {
+  buildCalendarMonthGrid,
+  classifyDeadlineBucket,
+  formatDocChecklistLine,
+  formatRelativeDeadline,
+  getDeadlinePresetDate,
+  getLinkedDocId,
+  getVisibleTaskTags,
+  localDateKey,
+  makeDocTaskTag,
+} from "./notionTasks.ts";
+
+function makeTask(partial: Partial<TaskDTO> & { id: string; title: string }): TaskDTO {
+  return {
+    work_group_id: "wg1",
+    code: "TASK-1",
+    description: "",
+    issue_type: "task",
+    status: "todo",
+    priority: "medium",
+    story_points: null,
+    sprint_id: null,
+    position: 0,
+    parent_task_id: null,
+    reporter_id: null,
+    external_jira_key: "",
+    external_jira_url: "",
+    due_at: null,
+    recurrence_rule: "",
+    tags: [],
+    assignee_ids: [],
+    blocked_by_ids: [],
+    comment_count: 0,
+    subtask_count: 0,
+    subtask_done_count: 0,
+    created_at: "2026-12-20T08:00:00Z",
+    updated_at: "2026-12-20T08:00:00Z",
+    ...partial,
+  };
+}
+
+test("classifyDeadlineBucket separates done, overdue, today, upcoming, later, and unscheduled", () => {
+  const now = new Date(2026, 11, 20, 14, 0, 0);
+  const past = new Date(2026, 11, 19, 18, 0, 0).toISOString();
+  const laterToday = new Date(2026, 11, 20, 18, 0, 0).toISOString();
+  const inThreeDays = new Date(2026, 11, 23, 18, 0, 0).toISOString();
+  const nextMonth = new Date(2027, 0, 15, 18, 0, 0).toISOString();
+
+  assert.equal(classifyDeadlineBucket(past, "done", now), "done");
+  assert.equal(classifyDeadlineBucket(null, "todo", now), "unscheduled");
+  assert.equal(classifyDeadlineBucket(past, "todo", now), "overdue");
+  assert.equal(classifyDeadlineBucket(laterToday, "in_progress", now), "today");
+  assert.equal(classifyDeadlineBucket(inThreeDays, "todo", now), "upcoming");
+  assert.equal(classifyDeadlineBucket(nextMonth, "todo", now), "later");
+
+  assert.equal(formatRelativeDeadline(past, "todo", now).tone, "danger");
+  assert.equal(formatRelativeDeadline(laterToday, "todo", now).shortLabel, "Today");
+  assert.equal(formatRelativeDeadline(null, "todo", now).tone, "muted");
+});
+
+test("getDeadlinePresetDate resolves today, tomorrow, in_3_days, and next_week consistently", () => {
+  const sundayMorning = new Date(2026, 11, 20, 10, 0, 0);
+  assert.equal(localDateKey(getDeadlinePresetDate("today", sundayMorning)), "2026-12-20");
+  assert.equal(localDateKey(getDeadlinePresetDate("tomorrow", sundayMorning)), "2026-12-21");
+  assert.equal(localDateKey(getDeadlinePresetDate("in_3_days", sundayMorning)), "2026-12-23");
+  assert.equal(localDateKey(getDeadlinePresetDate("next_week", sundayMorning)), "2026-12-21");
+
+  const mondayMorning = new Date(2026, 11, 21, 9, 0, 0);
+  assert.equal(localDateKey(getDeadlinePresetDate("next_week", mondayMorning)), "2026-12-28");
+});
+
+test("buildCalendarMonthGrid places scheduled tasks into matching date cells", () => {
+  const now = new Date(2026, 11, 20, 10, 0, 0);
+  const t1 = makeTask({ id: "t1", title: "Ship build", due_at: new Date(2026, 11, 20, 18, 0, 0).toISOString() });
+  const t2 = makeTask({ id: "t2", title: "No date", due_at: null });
+
+  const cells = buildCalendarMonthGrid(2026, 11, [t1, t2], now);
+  assert.equal(cells.length % 7, 0);
+  const todayCell = cells.find((c) => c.dateKey === "2026-12-20");
+  assert.ok(todayCell);
+  assert.equal(todayCell.isToday, true);
+  assert.equal(todayCell.tasks.length, 1);
+  assert.equal(todayCell.tasks[0].id, "t1");
+});
+
+test("doc task tag helpers round-trip linked doc IDs cleanly and filter visible tags", () => {
+  const docTag = makeDocTaskTag("page-123");
+  const tags = [docTag, "design", "urgent"];
+  assert.equal(getLinkedDocId(tags), "page-123");
+  assert.deepEqual(getVisibleTaskTags(tags), ["design", "urgent"]);
+
+  const line = formatDocChecklistLine("Record walkthrough", ["aman", "lino"], new Date(2026, 11, 22, 18, 0, 0).toISOString());
+  assert.ok(line.includes("Record walkthrough"));
+  assert.ok(line.includes("@aman, @lino"));
+  assert.ok(line.includes("Due Dec 22"));
+});
