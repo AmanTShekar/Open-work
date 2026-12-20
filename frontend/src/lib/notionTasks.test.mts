@@ -4,11 +4,14 @@ import type { TaskDTO } from "./types.ts";
 import {
   buildCalendarMonthGrid,
   classifyDeadlineBucket,
+  DEFAULT_NOTION_TASK_FILTERS,
+  filterNotionTasks,
   formatDocChecklistLine,
   formatRelativeDeadline,
   getDeadlinePresetDate,
   getLinkedDocId,
   getVisibleTaskTags,
+  isNotionTaskItem,
   localDateKey,
   makeDocTaskTag,
 } from "./notionTasks.ts";
@@ -96,4 +99,40 @@ test("doc task tag helpers round-trip linked doc IDs cleanly and filter visible 
   assert.ok(line.includes("Record walkthrough"));
   assert.ok(line.includes("@aman, @lino"));
   assert.ok(line.includes("Due Dec 22"));
+});
+
+test("isNotionTaskItem and filterNotionTasks exclude Jira epics, stories, bugs, sprints, points, and subtasks", () => {
+  const notionTask = makeTask({ id: "n1", title: "Draft Q1 roadmap", tags: ["planning", makeDocTaskTag("p1")] });
+  const completedTask = makeTask({ id: "n2", title: "Book travel", status: "done", assignee_ids: ["u1"], priority: "high" });
+  const jiraStory = makeTask({ id: "j1", title: "User auth flow", issue_type: "story" });
+  const jiraBug = makeTask({ id: "j2", title: "Fix crash", issue_type: "bug" });
+  const jiraEpic = makeTask({ id: "j3", title: "Platform launch", issue_type: "epic" });
+  const subtask = makeTask({ id: "s1", title: "Write tests", issue_type: "subtask", parent_task_id: "n1" });
+  const sprintTask = makeTask({ id: "j4", title: "Sprint deliverable", issue_type: "task", sprint_id: "sp1" });
+  const extJiraTask = makeTask({ id: "j5", title: "Synced item", issue_type: "task", external_jira_key: "PROJ-9" });
+  const pointedTask = makeTask({ id: "j6", title: "Estimated task", issue_type: "task", story_points: 5 });
+
+  assert.equal(isNotionTaskItem(notionTask), true);
+  assert.equal(isNotionTaskItem(completedTask), true);
+  for (const excluded of [jiraStory, jiraBug, jiraEpic, subtask, sprintTask, extJiraTask, pointedTask]) {
+    assert.equal(isNotionTaskItem(excluded), false, `expected ${excluded.id} to be excluded`);
+  }
+
+  const all = [notionTask, completedTask, jiraStory, jiraBug, jiraEpic, subtask, sprintTask, extJiraTask, pointedTask];
+  assert.deepEqual(
+    filterNotionTasks(all, DEFAULT_NOTION_TASK_FILTERS).map((t) => t.id),
+    ["n1", "n2"]
+  );
+  assert.deepEqual(
+    filterNotionTasks(all, { ...DEFAULT_NOTION_TASK_FILTERS, query: "planning" }).map((t) => t.id),
+    ["n1"]
+  );
+  assert.deepEqual(
+    filterNotionTasks(all, { ...DEFAULT_NOTION_TASK_FILTERS, assigneeId: "__unassigned__" }).map((t) => t.id),
+    ["n1"]
+  );
+  assert.deepEqual(
+    filterNotionTasks(all, { ...DEFAULT_NOTION_TASK_FILTERS, status: "done", priority: "high" }).map((t) => t.id),
+    ["n2"]
+  );
 });

@@ -14,8 +14,10 @@ import {
   Clock,
   ExternalLink,
   FileText,
+  ListChecks,
   ListTodo,
   Plus,
+  Trash2,
   UserPlus,
   X,
 } from "lucide-react";
@@ -513,6 +515,8 @@ export function NotionTaskDatabaseView({
   onUpdateTask,
   onOpenIssue,
   onOpenReminder,
+  onOpenDoc,
+  onDeleteTask,
 }: {
   tasks: TaskDTO[];
   users: UserSummary[];
@@ -536,7 +540,23 @@ export function NotionTaskDatabaseView({
   ) => Promise<void>;
   onOpenIssue: (taskId: string) => void;
   onOpenReminder: (taskId: string) => void;
+  onOpenDoc?: (pageId: string) => void;
+  onDeleteTask?: (taskId: string) => Promise<void> | void;
 }) {
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function confirmRemove(taskId: string) {
+    if (!onDeleteTask || deletingId) return;
+    setDeletingId(taskId);
+    try {
+      await onDeleteTask(taskId);
+      setConfirmDeleteId(null);
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   const orderedTasks = useMemo(() => {
     return [...tasks].sort((a, b) => {
       if (a.status === "done" && b.status !== "done") return 1;
@@ -590,11 +610,29 @@ export function NotionTaskDatabaseView({
                     {t.title}
                   </button>
                   <div className="flex flex-wrap items-center gap-1.5 mt-1 text-[11px] text-zinc-400">
-                    <span className="font-mono text-sky-300">{t.code}</span>
-                    {linkedDocId && (
-                      <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300">
-                        <FileText className="w-3 h-3" /> Doc
+                    {t.subtask_count > 0 && (
+                      <span
+                        title="Checklist progress"
+                        className="inline-flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300"
+                      >
+                        <ListChecks className="w-3 h-3 text-emerald-400" />
+                        {t.subtask_done_count}/{t.subtask_count}
                       </span>
+                    )}
+                    {linkedDocId && (
+                      onOpenDoc ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenDoc(linkedDocId)}
+                          className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 transition"
+                        >
+                          <FileText className="w-3 h-3 text-emerald-400" /> Doc
+                        </button>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300">
+                          <FileText className="w-3 h-3 text-emerald-400" /> Doc
+                        </span>
+                      )
                     )}
                     {visibleTags.slice(0, 2).map((tag) => (
                       <span key={tag} className="rounded bg-zinc-900 border border-zinc-800 px-1.5 py-0.5 text-[10px]">
@@ -638,6 +676,56 @@ export function NotionTaskDatabaseView({
                     </option>
                   ))}
                 </select>
+                <div className="ml-auto inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onOpenReminder(t.id)}
+                    aria-label={`Add reminder for ${t.title}`}
+                    title="Set Reminder"
+                    className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-indigo-300 transition"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOpenIssue(t.id)}
+                    className="rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 transition"
+                  >
+                    Open
+                  </button>
+                  {canManage && onDeleteTask && (
+                    confirmDeleteId === t.id ? (
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={deletingId === t.id}
+                          onClick={() => void confirmRemove(t.id)}
+                          className="rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 px-2 py-1 text-[11px] font-semibold text-white transition"
+                        >
+                          {deletingId === t.id ? "..." : "Trash"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="p-1 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                          aria-label="Cancel delete"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(t.id)}
+                        aria-label={`Delete ${t.title}`}
+                        title="Move task to Trash"
+                        className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-red-500/40 hover:text-red-300 text-zinc-400 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )
+                  )}
+                </div>
               </div>
             </div>
           );
@@ -711,16 +799,33 @@ export function NotionTaskDatabaseView({
                         >
                           {t.title}
                         </button>
-                        <span className="font-mono text-[11px] text-sky-400/90 shrink-0">
-                          {t.code}
-                        </span>
-                        {linkedDocId && (
+                        {t.subtask_count > 0 && (
                           <span
-                            title="Created from a Notion Page"
-                            className="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 shrink-0"
+                            title="Checklist progress"
+                            className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 shrink-0"
                           >
-                            <FileText className="w-3 h-3" /> Doc
+                            <ListChecks className="w-3 h-3 text-emerald-400" />
+                            {t.subtask_done_count}/{t.subtask_count}
                           </span>
+                        )}
+                        {linkedDocId && (
+                          onOpenDoc ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenDoc(linkedDocId)}
+                              title="Open linked Notion Page"
+                              className="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-900 hover:bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 shrink-0 transition"
+                            >
+                              <FileText className="w-3 h-3 text-emerald-400" /> Doc
+                            </button>
+                          ) : (
+                            <span
+                              title="Created from a Notion Page"
+                              className="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 shrink-0"
+                            >
+                              <FileText className="w-3 h-3 text-emerald-400" /> Doc
+                            </span>
+                          )
                         )}
                         {visibleTags.slice(0, 2).map((tag) => (
                           <span
@@ -813,6 +918,38 @@ export function NotionTaskDatabaseView({
                         >
                           Open
                         </button>
+                        {canManage && onDeleteTask && (
+                          confirmDeleteId === t.id ? (
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={deletingId === t.id}
+                                onClick={() => void confirmRemove(t.id)}
+                                className="rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 px-2 py-1 text-[11px] font-semibold text-white transition"
+                              >
+                                {deletingId === t.id ? "..." : "Trash"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="p-1 rounded-lg border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white"
+                                aria-label="Cancel delete"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(t.id)}
+                              aria-label={`Delete ${t.title}`}
+                              title="Move task to Trash"
+                              className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:border-red-500/40 hover:text-red-300 text-zinc-400 transition"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )
+                        )}
                       </div>
                     </td>
                   </tr>
@@ -959,7 +1096,15 @@ export function DeadlinesCalendarHub({
                       >
                         {t.title}
                       </button>
-                      <span className="font-mono text-[11px] text-sky-400">{t.code}</span>
+                      {t.subtask_count > 0 && (
+                        <span
+                          title="Checklist progress"
+                          className="inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300"
+                        >
+                          <ListChecks className="w-3 h-3 text-emerald-400" />
+                          {t.subtask_done_count}/{t.subtask_count}
+                        </span>
+                      )}
                       <span
                         className={`border px-2 py-0.5 rounded-full uppercase text-[10px] font-semibold ${
                           PRIORITY_BADGE[t.priority]

@@ -1,4 +1,4 @@
-import type { TaskDTO, TaskStatus } from "./types.ts";
+import type { TaskDTO, TaskPriority, TaskStatus } from "./types.ts";
 
 export type DeadlinePresetKey = "today" | "tomorrow" | "in_3_days" | "next_week";
 
@@ -19,6 +19,63 @@ export interface CalendarCell {
 }
 
 export const DOC_TASK_TAG_PREFIX = "doc:";
+
+export interface NotionTaskFilterState {
+  query: string;
+  priority: "" | TaskPriority;
+  assigneeId: string;
+  status?: "" | TaskStatus;
+}
+
+export const DEFAULT_NOTION_TASK_FILTERS: NotionTaskFilterState = {
+  query: "",
+  priority: "",
+  assigneeId: "",
+  status: "",
+};
+
+/**
+ * Returns true only for standalone Notion-style tasks (excluding Jira epics, stories,
+ * bugs, subtasks, sprint-scheduled items, story-pointed items, and Jira-synced keys).
+ */
+export function isNotionTaskItem(task: TaskDTO): boolean {
+  if ((task.issue_type || "task") !== "task") return false;
+  if (task.sprint_id) return false;
+  if (task.external_jira_key && task.external_jira_key.trim() !== "") return false;
+  if (task.story_points !== null && task.story_points !== undefined) return false;
+  return true;
+}
+
+/** Filters strictly Notion-style tasks by title/notes/tags, priority, assignee, and status. */
+export function filterNotionTasks(
+  tasks: TaskDTO[],
+  filters: NotionTaskFilterState
+): TaskDTO[] {
+  const q = filters.query.trim().toLowerCase();
+  return tasks.filter((t) => {
+    if (!isNotionTaskItem(t)) return false;
+    if (filters.status && t.status !== filters.status) return false;
+    if (filters.priority && t.priority !== filters.priority) return false;
+    if (filters.assigneeId) {
+      if (filters.assigneeId === "__unassigned__") {
+        if ((t.assignee_ids?.length || 0) > 0) return false;
+      } else if (!(t.assignee_ids || []).includes(filters.assigneeId)) {
+        return false;
+      }
+    }
+    if (q) {
+      const hay = [
+        t.title,
+        t.description || "",
+        ...getVisibleTaskTags(t.tags),
+      ]
+        .join(" ")
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
 
 export function makeDocTaskTag(pageId: string): string {
   return `${DOC_TASK_TAG_PREFIX}${pageId}`;

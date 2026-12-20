@@ -30,7 +30,11 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { getVisibleTaskTags } from "@/lib/notionTasks";
+import {
+  filterNotionTasks,
+  getVisibleTaskTags,
+  isNotionTaskItem,
+} from "@/lib/notionTasks";
 import {
   DEFAULT_JIRA_FILTERS,
   ISSUE_TYPE_META,
@@ -51,6 +55,7 @@ import type {
 import { IssueTypeBadge, JiraIssueIcon } from "./JiraIssueIcon";
 import { JiraIssueModal } from "./JiraIssueModal";
 import { JiraSyncModal } from "./JiraSyncModal";
+import { NotionTaskModal } from "./NotionTaskModal";
 import {
   DeadlinesCalendarHub,
   InlineAssigneePicker,
@@ -72,6 +77,7 @@ interface TaskHubProps {
   focusIssueRequest?: { issueId: string; seq: number } | null;
   onTasksChanged: () => void;
   onSwitchMode?: (mode: "notion" | "jira") => void;
+  onOpenDoc?: (pageId: string) => void;
   onOpenTaskMedia?: (taskId: string) => void;
 }
 
@@ -99,10 +105,12 @@ export function TaskHub({
   focusIssueRequest = null,
   onTasksChanged,
   onSwitchMode,
+  onOpenDoc,
   onOpenTaskMedia,
 }: TaskHubProps) {
   const [notionView, setNotionView] = useState<"notion" | "deadlines">("notion");
   const [jiraView, setJiraView] = useState<"kanban" | "backlog" | "list">("kanban");
+  const [notionStatusFilter, setNotionStatusFilter] = useState<"" | TaskStatus>("");
   const view = mode === "jira" ? jiraView : notionView;
 
   function setView(next: "notion" | "deadlines" | "kanban" | "backlog" | "list") {
@@ -162,8 +170,9 @@ export function TaskHub({
   }, [groupId]);
 
   useEffect(() => {
+    if (mode !== "jira") return;
     loadSprints();
-  }, [loadSprints, tasks.length]);
+  }, [mode, loadSprints, tasks.length]);
 
   const loadJiraConnection = useCallback(() => {
     api
@@ -173,13 +182,16 @@ export function TaskHub({
   }, [groupId]);
 
   useEffect(() => {
+    if (mode !== "jira") return;
     loadJiraConnection();
-  }, [loadJiraConnection]);
+  }, [mode, loadJiraConnection]);
 
   const refreshAll = useCallback(() => {
     onTasksChanged();
-    loadSprints();
-  }, [onTasksChanged, loadSprints]);
+    if (mode === "jira") {
+      loadSprints();
+    }
+  }, [mode, onTasksChanged, loadSprints]);
 
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
   const taskMap = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
@@ -201,6 +213,17 @@ export function TaskHub({
   }, [focusIssueRequest, taskMap]);
 
   const filteredIssues = useMemo(() => filterJiraIssues(tasks, filters), [tasks, filters]);
+  const notionTasks = useMemo(() => tasks.filter(isNotionTaskItem), [tasks]);
+  const filteredNotionTasks = useMemo(
+    () =>
+      filterNotionTasks(tasks, {
+        query: filters.query,
+        priority: filters.priority,
+        assigneeId: filters.assigneeId,
+        status: notionStatusFilter,
+      }),
+    [tasks, filters.query, filters.priority, filters.assigneeId, notionStatusFilter]
+  );
 
   const boardIssues = useMemo(() => {
     if (view !== "kanban" || boardShowAll || filters.sprintScope !== "all" || !activeSprint) {
@@ -885,16 +908,24 @@ export function TaskHub({
   }
 
   const hasActiveFilter =
-    filters.query !== "" ||
-    filters.issueType !== "" ||
-    filters.priority !== "" ||
-    filters.assigneeId !== "" ||
-    filters.epicId !== "" ||
-    filters.sprintScope !== "all";
+    mode === "jira"
+      ? filters.query !== "" ||
+        filters.issueType !== "" ||
+        filters.priority !== "" ||
+        filters.assigneeId !== "" ||
+        filters.epicId !== "" ||
+        filters.sprintScope !== "all"
+      : filters.query !== "" ||
+        notionStatusFilter !== "" ||
+        filters.priority !== "" ||
+        filters.assigneeId !== "";
 
-  const overdueCount = filteredIssues.filter(isOverdue).length;
-  const dueCount = filteredIssues.filter((t) => Boolean(t.due_at)).length;
-  const unassignedCount = tasks.filter((t) => t.assignee_ids.length === 0).length;
+  const activeSourceTasks = mode === "jira" ? filteredIssues : filteredNotionTasks;
+  const overdueCount = activeSourceTasks.filter(isOverdue).length;
+  const dueCount = activeSourceTasks.filter((t) => Boolean(t.due_at)).length;
+  const unassignedCount = (mode === "jira" ? tasks : notionTasks).filter(
+    (t) => t.assignee_ids.length === 0
+  ).length;
 
   return (
     <div className="p-6 sm:p-8 lg:p-10 space-y-6 max-w-[1600px] mx-auto">
@@ -907,7 +938,7 @@ export function TaskHub({
         </div>
       )}
 
-      {/* Header: cleanly tailored to Notion Tasks vs Jira Sprints & Board */}
+      {/* Header: strictly Notion Tasks & Deadlines vs Jira Board & Sprints */}
       <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-zinc-800/85">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
@@ -916,28 +947,19 @@ export function TaskHub({
           <p className="text-sm text-zinc-300 max-w-2xl leading-relaxed">
             {mode === "jira"
               ? "Plan sprints, link Epics & subtasks, drag issues across columns, and sync with Jira Cloud or CSV."
-              : "Assign Notion-style tasks, manage due dates inline, and organize team deadlines on the calendar."}
+              : "Manage Notion-style tasks, checklists, inline assignees, and team deadlines."}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {onSwitchMode && (
+          {mode === "jira" && onSwitchMode && (
             <button
               type="button"
-              onClick={() => onSwitchMode(mode === "jira" ? "notion" : "jira")}
+              onClick={() => onSwitchMode("notion")}
               className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-[13px] font-medium text-zinc-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
             >
-              {mode === "jira" ? (
-                <>
-                  <ListTodo className="w-4 h-4 text-emerald-400" />
-                  <span>Notion Tasks</span>
-                </>
-              ) : (
-                <>
-                  <Kanban className="w-4 h-4 text-sky-400" />
-                  <span>Jira Board &amp; Sprints</span>
-                </>
-              )}
+              <ListTodo className="w-4 h-4 text-emerald-400" />
+              <span>Notion Tasks</span>
             </button>
           )}
           {mode === "jira" && canManage && (
@@ -1001,7 +1023,7 @@ export function TaskHub({
                   ["list", "Issue List", ListIcon, filteredIssues.length],
                 ] as const)
               : ([
-                  ["notion", "Tasks Table", ListTodo, filteredIssues.length],
+                  ["notion", "Tasks Table", ListTodo, filteredNotionTasks.length],
                   ["deadlines", "Deadlines & Calendar", Calendar, dueCount],
                 ] as const)
             ).map(([k, lbl, Icon, count]) => (
@@ -1079,13 +1101,27 @@ export function TaskHub({
             <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
-              aria-label={mode === "jira" ? "Search issues by key, Jira key, title, or label" : "Search tasks by title or label"}
+              aria-label={mode === "jira" ? "Search issues by key, Jira key, title, or label" : "Search tasks by title, notes, or tag"}
               value={filters.query}
               onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
-              placeholder={mode === "jira" ? "Search key (ENG-12), Jira key, title, #label..." : "Search tasks, #label..."}
+              placeholder={mode === "jira" ? "Search key (ENG-12), Jira key, title, #label..." : "Search tasks, notes, #tag..."}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-9 pr-3 py-2 text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
             />
           </div>
+
+          {mode === "notion" && (
+            <select
+              aria-label="Filter by task status"
+              value={notionStatusFilter}
+              onChange={(e) => setNotionStatusFilter(e.target.value as "" | TaskStatus)}
+              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
+            >
+              <option value="">All Statuses</option>
+              {COLUMNS.map((c) => (
+                <option key={c.key} value={c.key}>{c.label}</option>
+              ))}
+            </select>
+          )}
 
           {mode === "jira" && (
             <select
@@ -1159,7 +1195,10 @@ export function TaskHub({
           {hasActiveFilter && (
             <button
               type="button"
-              onClick={() => setFilters(DEFAULT_JIRA_FILTERS)}
+              onClick={() => {
+                setFilters(DEFAULT_JIRA_FILTERS);
+                setNotionStatusFilter("");
+              }}
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-xs font-medium text-zinc-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
             >
               <X className="w-3.5 h-3.5" /> Clear
@@ -1385,15 +1424,17 @@ export function TaskHub({
       )}
 
       {/* Notion Tasks Inline Table & Quick Assign */}
-      {view === "notion" && (
+      {mode === "notion" && view === "notion" && (
         <NotionTaskDatabaseView
-          tasks={filteredIssues}
+          tasks={filteredNotionTasks}
           users={users}
           canManage={canManage}
           onQuickCreate={handleQuickNotionCreate}
           onUpdateTask={handleInlineTaskPatch}
           onOpenIssue={(id) => setActiveIssueId(id)}
           onOpenReminder={(id) => setReminderTaskId(id)}
+          onOpenDoc={onOpenDoc}
+          onDeleteTask={canManage ? deleteTask : undefined}
         />
       )}
 
@@ -1897,9 +1938,9 @@ export function TaskHub({
       )}
 
       {/* Notion-Style Deadlines Agenda & Team Calendar View */}
-      {view === "deadlines" && (
+      {mode === "notion" && view === "deadlines" && (
         <DeadlinesCalendarHub
-          tasks={filteredIssues}
+          tasks={filteredNotionTasks}
           users={users}
           canManage={canManage}
           onQuickCreate={handleQuickNotionCreate}
@@ -1909,8 +1950,24 @@ export function TaskHub({
         />
       )}
 
+      {/* Notion Task Detail Drawer / Modal */}
+      {mode === "notion" && activeIssue && (
+        <NotionTaskModal
+          groupId={groupId}
+          task={activeIssue}
+          allTasks={tasks}
+          users={users}
+          canManage={canManage}
+          onTasksChanged={refreshAll}
+          onOpenDoc={onOpenDoc}
+          onOpenTaskMedia={onOpenTaskMedia}
+          onOpenReminder={(id) => setReminderTaskId(id)}
+          onClose={() => setActiveIssueId(null)}
+        />
+      )}
+
       {/* Jira Issue Detail Drawer / Modal */}
-      {activeIssue && (
+      {mode === "jira" && activeIssue && (
         <JiraIssueModal
           groupId={groupId}
           task={activeIssue}
@@ -1927,7 +1984,7 @@ export function TaskHub({
       )}
 
       {/* Start Sprint Dialog */}
-      {startingSprint && (
+      {mode === "jira" && startingSprint && (
         <StartSprintModal
           groupId={groupId}
           sprint={startingSprint}
@@ -1937,7 +1994,7 @@ export function TaskHub({
       )}
 
       {/* Complete Sprint Dialog */}
-      {completingSprint && (
+      {mode === "jira" && completingSprint && (
         <CompleteSprintModal
           groupId={groupId}
           sprint={completingSprint}
@@ -1949,7 +2006,7 @@ export function TaskHub({
       )}
 
       {/* Import Jira CSV Dialog */}
-      {showCsvImport && (
+      {mode === "jira" && showCsvImport && (
         <ImportJiraCsvModal
           groupId={groupId}
           sprints={sprints}
@@ -1959,7 +2016,7 @@ export function TaskHub({
       )}
 
       {/* Live Atlassian Jira Cloud Sync Modal */}
-      {showJiraSync && (
+      {mode === "jira" && showJiraSync && (
         <JiraSyncModal
           groupId={groupId}
           connection={jiraConn}

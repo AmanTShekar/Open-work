@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 import { api, buildWebSocketURL, tryRefreshSession } from "@/lib/api";
 import { resolveDMPreviewReceipt } from "@/lib/dmReadReceipts";
+import { isNotionTaskItem } from "@/lib/notionTasks";
 import { getSearchKindMeta, parseSnippetHighlights } from "@/lib/searchUtils";
 import { usePresenceAutomation } from "@/hooks/usePresenceAutomation";
 import { buildGroupedMemberRoster } from "@/lib/presenceMembers";
@@ -1048,11 +1049,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
         setActiveGroupId(hit.work_group_id);
       }
       const matched = tasks.find((t) => t.id === hit.id);
-      const isJiraHeavy =
-        matched &&
-        (Boolean(matched.sprint_id) ||
-          Boolean(matched.external_jira_key) ||
-          matched.issue_type !== "task");
+      const isJiraHeavy = matched ? !isNotionTaskItem(matched) : false;
       setTaskFocusRequest({ issueId: hit.id, seq: Date.now() });
       setTab(isJiraHeavy ? "jira" : "tasks");
       return;
@@ -1373,7 +1370,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     type="button"
                     onClick={() => setTab("tasks")}
                     aria-current={tab === "tasks" ? "page" : undefined}
-                    title={`Notion Tasks & Deadlines (${tasks.filter((t) => t.status !== "done").length})`}
+                    title={`Notion Tasks & Deadlines (${tasks.filter((t) => isNotionTaskItem(t) && t.status !== "done").length})`}
                     aria-label="Notion Tasks & Deadlines"
                     style={navHighlightStyle(tab === "tasks")}
                     className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
@@ -1775,7 +1772,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     >
                       <ListTodo className="w-4 h-4 text-emerald-400" /> Notion Tasks &amp; Deadlines
                       <span className="ml-auto text-xs font-mono text-zinc-300">
-                        {tasks.filter((t) => t.status !== "done").length}
+                        {tasks.filter((t) => isNotionTaskItem(t) && t.status !== "done").length}
                       </span>
                     </button>
                     <button
@@ -2581,6 +2578,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 focusIssueRequest={taskFocusRequest}
                 onTasksChanged={() => api.listTasks(activeGroup.id).then((r) => setTasks(r.tasks))}
                 onSwitchMode={(nextMode) => setTab(nextMode === "jira" ? "jira" : "tasks")}
+                onOpenDoc={(pageId) => openPage(pageId)}
                 onOpenTaskMedia={(taskId) => {
                   setMediaTaskFilter(taskId);
                   setTab("media");
