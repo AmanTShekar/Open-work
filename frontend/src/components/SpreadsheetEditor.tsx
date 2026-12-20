@@ -5,8 +5,9 @@ import dynamic from "next/dynamic";
 import type { WorkbookInstance } from "@fortune-sheet/react";
 import "@fortune-sheet/react/dist/index.css";
 import type ExcelJS from "exceljs";
-import { Download, FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, Plus, Trash2, Upload } from "lucide-react";
 import { api } from "@/lib/api";
+import { convertFortuneSheetsToTipTapDoc } from "@/lib/docTemplates";
 import type { PageAccessConfig } from "@/lib/pageAccess";
 import type { PageDTO, RoleDTO } from "@/lib/types";
 import { PageAccessStatusStrip } from "./PageAccessEditor";
@@ -139,6 +140,7 @@ export function SpreadsheetEditor({
   const workbookRef = useRef<WorkbookInstance | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadedPageIdRef = useRef<string>("");
+  const latestSheetsRef = useRef<FortuneSheet[]>(extractInitialSheets(page.content_json));
   const hydratedAtRef = useRef<number>(Date.now());
   const editRevRef = useRef<number>(0);
   const inFlightSaveRef = useRef<boolean>(false);
@@ -180,7 +182,9 @@ export function SpreadsheetEditor({
       setEditSeq(0);
       setTitle(page.title);
       setIcon(normalizePageIconKey(page.icon, "sheet"));
-      setSheets(extractInitialSheets(page.content_json));
+      const nextInitial = extractInitialSheets(page.content_json);
+      latestSheetsRef.current = nextInitial;
+      setSheets(nextInitial);
       setDirty(false);
       setLastSaveMode(null);
       setSavedAt("");
@@ -215,7 +219,14 @@ export function SpreadsheetEditor({
       setSaving(true);
       setError("");
       try {
-        const currentSheets = (workbookRef.current?.getAllSheets?.() || sheets) as unknown as FortuneSheet[];
+        if (trigger === "manual" && typeof document !== "undefined") {
+          const activeEl = document.activeElement;
+          if (activeEl instanceof HTMLElement && activeEl.closest(".fortune-container")) {
+            activeEl.blur();
+            await new Promise((r) => setTimeout(r, 40));
+          }
+        }
+        const currentSheets = (workbookRef.current?.getAllSheets?.() || latestSheetsRef.current || sheets) as unknown as FortuneSheet[];
         const compact = currentSheets.map((sh) => {
           if (Array.isArray(sh.data)) {
             const celldata: FortuneCellData[] = [];
@@ -461,6 +472,7 @@ export function SpreadsheetEditor({
 
       if (importedSheets.length > 0) {
         hydratedAtRef.current = Date.now();
+        latestSheetsRef.current = importedSheets;
         setSheets(importedSheets);
         setSheetKey((k) => k + 1);
         markSheetEdited();
@@ -494,8 +506,30 @@ export function SpreadsheetEditor({
     onUpdated(res.page);
   }
 
+  async function handleSwitchToDoc() {
+    if (!canEdit || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const currentSheets = (workbookRef.current?.getAllSheets?.() || latestSheetsRef.current || sheets) as unknown as FortuneSheet[];
+      const docContent = convertFortuneSheetsToTipTapDoc(currentSheets);
+      const res = await api.updatePage(groupId, page.id, {
+        title: title.trim() || page.title || "Untitled Page",
+        icon: icon === "sheet" ? "doc" : icon,
+        doc_type: "doc",
+        content_json: docContent,
+      });
+      setDirty(false);
+      onUpdated(res.page);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to switch sheet to Document");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <div className="h-full flex flex-col">
+    <div className="min-h-[calc(100dvh-48px)] flex flex-col">
       <div className="px-6 py-3.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 bg-[#0b0b0e] shrink-0">
         <div className="flex items-center gap-3 flex-1 min-w-[200px]">
           <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
@@ -559,6 +593,16 @@ export function SpreadsheetEditor({
           )}
           {canEdit && (
             <>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSwitchToDoc()}
+                title="Convert this Excel Sheet into a Notion Document"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition disabled:opacity-50"
+              >
+                <FileText className="w-4 h-4" />
+                <span className="hidden md:inline">Use as Doc</span>
+              </button>
               <ManualSaveButton
                 saving={saving}
                 dirty={dirty}
@@ -595,11 +639,17 @@ export function SpreadsheetEditor({
         </div>
       )}
 
-      <div className="w-full flex-1 min-h-[480px] bg-white text-zinc-900 relative">
+      <div
+        className="w-full flex-1 bg-white text-zinc-900 relative"
+        style={{ height: "max(540px, calc(100dvh - 155px))", minHeight: "540px" }}
+      >
         <Workbook
           key={`${page.id}-${sheetKey}`}
           ref={workbookRef}
           data={sheets as unknown as React.ComponentProps<typeof Workbook>["data"]}
+          onChange={(nextSheets) => {
+            latestSheetsRef.current = nextSheets as unknown as FortuneSheet[];
+          }}
           onOp={() => {
             if (!canEdit) return;
             // Ignore initial hydration frame ops for 350ms so opening never falsely marks Unsaved

@@ -480,6 +480,7 @@ func (e *Env) UpdatePage(c *fiber.Ctx) error {
 	var body struct {
 		Title               *string         `json:"title"`
 		Icon                *string         `json:"icon"`
+		DocType             *string         `json:"doc_type"`
 		ParentID            *string         `json:"parent_id"`
 		ClearParent         bool            `json:"clear_parent"`
 		ContentJSON         json.RawMessage `json:"content_json"`
@@ -536,6 +537,15 @@ func (e *Env) UpdatePage(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": valErr.Error()})
 	}
 
+	var docTypePtr *string
+	if body.DocType != nil {
+		dt := strings.TrimSpace(*body.DocType)
+		if dt != "doc" && dt != "sheet" {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "doc_type must be doc or sheet"})
+		}
+		docTypePtr = &dt
+	}
+
 	var contentPtr *[]byte
 	if len(body.ContentJSON) > 0 {
 		b := []byte(body.ContentJSON)
@@ -557,12 +567,13 @@ func (e *Env) UpdatePage(c *fiber.Ctx) error {
 		    edit_scope             = $11,
 		    edit_min_role_position = $12,
 		    edit_role_ids          = $13::jsonb,
-		    updated_by             = $14,
+		    doc_type               = COALESCE($14, doc_type),
+		    updated_by             = $15,
 		    updated_at             = NOW()
 		WHERE id = $1 AND work_group_id = $2 AND deleted_at IS NULL
 	`, pageID, groupID, body.Title, body.Icon, body.ClearParent, body.ParentID, contentPtr,
 		validatedMeta.AccessScope, validatedMeta.MinRolePosition, allowedJSON,
-		validatedMeta.EditScope, validatedMeta.EditMinRolePosition, editRolesJSON, uid)
+		validatedMeta.EditScope, validatedMeta.EditMinRolePosition, editRolesJSON, docTypePtr, uid)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to update page"})
 	}

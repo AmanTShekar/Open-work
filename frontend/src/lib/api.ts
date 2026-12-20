@@ -544,6 +544,7 @@ export const api = {
     payload: Partial<{
       title: string;
       icon: string;
+      doc_type: "doc" | "sheet";
       parent_id: string | null;
       clear_parent: boolean;
       content_json: Record<string, unknown>;

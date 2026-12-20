@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DOC_STARTER_TEMPLATES,
+  convertFortuneSheetsToTipTapDoc,
+  convertTipTapDocToFortuneSheets,
   filterDocTemplates,
   getDocTemplateById,
 } from "./docTemplates.ts";
@@ -51,4 +53,23 @@ test("filterDocTemplates filters cleanly by docType and search query", () => {
   const sprintDocs = filterDocTemplates(DOC_STARTER_TEMPLATES, { typeFilter: "doc", query: "sprint" });
   assert.ok(sprintDocs.some((t) => t.id === "sprint"));
   assert.ok(sprintDocs.every((t) => t.docType === "doc"));
+});
+
+test("convertTipTapDocToFortuneSheets and convertFortuneSheetsToTipTapDoc preserve content cleanly", () => {
+  const doc = {
+    type: "doc",
+    content: [
+      { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Overview Notes" }] },
+      { type: "paragraph", content: [{ type: "text", text: "Q1 milestone target" }] },
+    ],
+  };
+  const workbook = convertTipTapDocToFortuneSheets(doc);
+  const sheets = workbook.sheets as { name: string; celldata: { r: number; c: number; v: { v: string } }[] }[];
+  assert.equal(sheets[0].name, "Sheet1");
+  assert.ok(sheets[0].celldata.some((cell) => cell.v.v === "Overview Notes"));
+  assert.ok(sheets[0].celldata.some((cell) => cell.v.v === "Q1 milestone target"));
+
+  const backToDoc = convertFortuneSheetsToTipTapDoc(sheets) as { type: string; content: unknown[] };
+  assert.equal(backToDoc.type, "doc");
+  assert.ok(backToDoc.content.length >= 2);
 });

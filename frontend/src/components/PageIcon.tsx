@@ -14,7 +14,7 @@ import {
 
 export const PAGE_ICON_OPTIONS = [
   { key: "doc", label: "Document" },
-  { key: "sheet", label: "Spreadsheet" },
+  { key: "sheet", label: "Grid / Table" },
   { key: "overview", label: "Overview" },
   { key: "rocket", label: "Sprint" },
   { key: "bug", label: "Bug / Incident" },

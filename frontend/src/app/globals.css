@@ -345,6 +345,22 @@
   animation: ow-shimmer 1.55s ease-in-out infinite;
 }
 
+/* Isolate FortuneSheet light workbook from dark workspace color inheritance */
+.fortune-container {
+  width: 100%;
+  height: 100%;
+  color: #18181b;
+  color-scheme: light;
+}
+
+.fortune-container input,
+.fortune-container textarea,
+.fortune-container select,
+.fortune-container [contenteditable="true"],
+.luckysheet-cell-input {
+  color: #18181b;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ow-logo-aura,
   .ow-logo-svg-fluid,

@@ -414,3 +414,99 @@ export function filterDocTemplates(
 export function getDocTemplateById(id: string): DocStarterTemplate | undefined {
   return DOC_STARTER_TEMPLATES.find((tpl) => tpl.id === id);
 }
+
+function collectTipTapNodeText(node: unknown): string {
+  if (!node || typeof node !== "object") return "";
+  const rec = node as { text?: unknown; content?: unknown[] };
+  const parts: string[] = [];
+  if (typeof rec.text === "string") parts.push(rec.text);
+  if (Array.isArray(rec.content)) {
+    for (const child of rec.content) {
+      const sub = collectTipTapNodeText(child);
+      if (sub) parts.push(sub);
+    }
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+/** Converts a TipTap document into an editable FortuneSheet workbook preserving existing lines as rows. */
+export function convertTipTapDocToFortuneSheets(
+  docJson?: Record<string, unknown>
+): Record<string, unknown> {
+  const blocks = Array.isArray((docJson as { content?: unknown[] } | undefined)?.content)
+    ? ((docJson as { content: unknown[] }).content)
+    : [];
+  const lines = blocks
+    .map((block) => collectTipTapNodeText(block))
+    .filter((line) => line.length > 0);
+
+  if (lines.length === 0) {
+    return {
+      sheets: [{ name: "Sheet1", celldata: [] }],
+    };
+  }
+
+  return buildFortuneSheet(
+    "Sheet1",
+    ["Notes / Items", "Owner", "Status"],
+    lines.map((line) => [line, "", "Active"]),
+    [320, 140, 130]
+  );
+}
+
+/** Converts FortuneSheet workbook rows back into TipTap document paragraphs when converting Sheet -> Doc. */
+export function convertFortuneSheetsToTipTapDoc(
+  sheetsRaw?: unknown
+): Record<string, unknown> {
+  const sheets = Array.isArray(sheetsRaw) ? sheetsRaw : [];
+  const blocks: Record<string, unknown>[] = [];
+
+  for (const rawSheet of sheets) {
+    if (!rawSheet || typeof rawSheet !== "object") continue;
+    const sh = rawSheet as {
+      name?: string;
+      celldata?: { r: number; c: number; v?: { v?: unknown; m?: unknown } }[];
+      data?: ({ v?: unknown; m?: unknown } | null)[][];
+    };
+    const rowMap = new Map<number, Map<number, string>>();
+
+    if (Array.isArray(sh.data)) {
+      sh.data.forEach((row, r) => {
+        if (!Array.isArray(row)) return;
+        row.forEach((cell, c) => {
+          const text = String(cell?.m ?? cell?.v ?? "").trim();
+          if (!text) return;
+          const cols = rowMap.get(r) || new Map<number, string>();
+          cols.set(c, text);
+          rowMap.set(r, cols);
+        });
+      });
+    } else if (Array.isArray(sh.celldata)) {
+      for (const entry of sh.celldata) {
+        const text = String(entry.v?.m ?? entry.v?.v ?? "").trim();
+        if (!text) continue;
+        const cols = rowMap.get(entry.r) || new Map<number, string>();
+        cols.set(entry.c, text);
+        rowMap.set(entry.r, cols);
+      }
+    }
+
+    if (sh.name) {
+      blocks.push(heading(2, sh.name));
+    }
+    const sortedRows = [...rowMap.entries()].sort((a, b) => a[0] - b[0]);
+    for (const [, cols] of sortedRows) {
+      const cells = [...cols.entries()]
+        .sort((a, b) => a[0] - b[0])
+        .map(([, val]) => val);
+      if (cells.length > 0) {
+        blocks.push(paragraph(cells.join(" | ")));
+      }
+    }
+  }
+
+  return {
+    type: "doc",
+    content: blocks.length > 0 ? blocks : [paragraph()],
+  };
+}

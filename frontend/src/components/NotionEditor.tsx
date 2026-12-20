@@ -22,6 +22,7 @@ import {
   Clock,
   Code,
   Copy,
+  FileSpreadsheet,
   FileText,
   Film,
   Image as ImageIcon,
@@ -34,6 +35,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { convertTipTapDocToFortuneSheets } from "@/lib/docTemplates";
 import { formatDocChecklistLine, getLinkedDocId, makeDocTaskTag } from "@/lib/notionTasks";
 import type { PageAccessConfig } from "@/lib/pageAccess";
 import type { PageDTO, RoleDTO, TaskDTO, TaskPriority, TaskStatus, TrashTaskDTO, UserSummary } from "@/lib/types";
@@ -426,6 +428,27 @@ export function NotionEditor({
     onUpdated(res.page);
   }
 
+  async function handleSwitchToSheet() {
+    if (!canEdit || !editor || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const sheetPayload = convertTipTapDocToFortuneSheets(editor.getJSON() as Record<string, unknown>);
+      const res = await api.updatePage(groupId, page.id, {
+        title: title.trim() || page.title || "Untitled Sheet",
+        icon: icon === "doc" ? "sheet" : icon,
+        doc_type: "sheet",
+        content_json: sheetPayload,
+      });
+      setDirty(false);
+      onUpdated(res.page);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to switch page to Excel Sheet");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="max-w-5xl mx-auto px-6 sm:px-10 py-8 sm:py-10">
       {error && (
@@ -495,6 +518,16 @@ export function NotionEditor({
           )}
           {canEdit && (
             <>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSwitchToSheet()}
+                title="Convert this document into an editable Excel Spreadsheet"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-[13px] font-medium text-emerald-300 transition disabled:opacity-50"
+              >
+                <FileSpreadsheet className="w-4 h-4" />
+                <span className="hidden md:inline">Use as Excel Sheet</span>
+              </button>
               <ManualSaveButton
                 saving={saving}
                 dirty={dirty}
