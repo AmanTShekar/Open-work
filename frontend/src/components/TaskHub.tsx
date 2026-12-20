@@ -938,16 +938,16 @@ export function TaskHub({
         </div>
       )}
 
-      {/* Header: strictly Notion Tasks & Deadlines vs Jira Board & Sprints */}
+      {/* Header: strictly Tasks & Deadlines vs Jira Board & Sprints */}
       <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-zinc-800/85">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            {mode === "jira" ? "Jira Board & Sprints" : "Notion Tasks & Deadlines"}
+            {mode === "jira" ? "Jira Board & Sprints" : "Tasks & Deadlines"}
           </h1>
           <p className="text-sm text-zinc-300 max-w-2xl leading-relaxed">
             {mode === "jira"
               ? "Plan sprints, link Epics & subtasks, drag issues across columns, and sync with Jira Cloud or CSV."
-              : "Manage Notion-style tasks, checklists, inline assignees, and team deadlines."}
+              : "Manage tasks, checklists, assignees, and team deadlines."}
           </p>
         </div>
 
@@ -959,7 +959,7 @@ export function TaskHub({
               className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-[13px] font-medium text-zinc-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
             >
               <ListTodo className="w-4 h-4 text-emerald-400" />
-              <span>Notion Tasks</span>
+              <span>Tasks &amp; Deadlines</span>
             </button>
           )}
           {mode === "jira" && canManage && (
@@ -1015,7 +1015,7 @@ export function TaskHub({
       {/* Unified View Switcher + Quick Access Filters */}
       <div className="rounded-2xl border border-zinc-800/85 bg-[#0d0d11] p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="tablist" aria-label={mode === "jira" ? "Jira views" : "Notion views"} className="inline-flex flex-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-[13px] gap-1">
+          <div role="tablist" aria-label={mode === "jira" ? "Jira views" : "Task views"} className="inline-flex flex-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-[13px] gap-1">
             {(mode === "jira"
               ? ([
                   ["kanban", "Board", Kanban, boardIssues.length],

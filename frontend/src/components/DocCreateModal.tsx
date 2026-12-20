@@ -166,7 +166,7 @@ export function DocCreateModal({
     if (submitting) return;
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      setError(`Please enter a name for this ${isSheet ? "Excel Sheet" : "Document"} first.`);
+      setError(`Please enter a name for this ${isSheet ? "Spreadsheet" : "Document"} first.`);
       titleInputRef.current?.focus();
       return;
     }
@@ -222,7 +222,7 @@ export function DocCreateModal({
                 {selectedParent
                   ? `Create in "${selectedParent.title}"`
                   : isSheet
-                    ? "Create New Excel Sheet"
+                    ? "Create New Spreadsheet"
                     : "Create New Document"}
               </h2>
               <span
@@ -232,7 +232,7 @@ export function DocCreateModal({
                     : "border-zinc-700 bg-zinc-800 text-zinc-200"
                 }`}
               >
-                {activeTemplate.isBlank ? (isSheet ? "Excel Sheet" : "Notion Doc") : activeTemplate.name}
+                {activeTemplate.isBlank ? (isSheet ? "Spreadsheet" : "Document") : activeTemplate.name}
               </span>
             </div>
             <p className="text-[12px] text-zinc-400 mt-0.5">
@@ -265,7 +265,7 @@ export function DocCreateModal({
                 [
                   {
                     id: "blank-doc",
-                    title: "Notion Document",
+                    title: "Document",
                     sub: "Notes, specs, tasks & checklists",
                     Icon: FileText,
                     active: !isSheet && activeTemplate.isBlank,
@@ -273,7 +273,7 @@ export function DocCreateModal({
                   },
                   {
                     id: "blank-sheet",
-                    title: "Excel Spreadsheet",
+                    title: "Spreadsheet",
                     sub: "Formulas, tables & .xlsx export",
                     Icon: FileSpreadsheet,
                     active: isSheet && activeTemplate.isBlank,
@@ -436,7 +436,7 @@ export function DocCreateModal({
                       [
                         { key: "all", label: "All" },
                         { key: "doc", label: "Docs" },
-                        { key: "sheet", label: "Excel Sheets" },
+                        { key: "sheet", label: "Spreadsheets" },
                       ] as const
                     ).map((item) => (
                       <button
@@ -510,7 +510,7 @@ export function DocCreateModal({
         {/* Footer Confirm */}
         <div className="px-5 py-3.5 border-t border-zinc-800/80 bg-zinc-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <span className="text-[11.5px] text-zinc-400">
-            Creating <strong className="text-zinc-200">{isSheet ? "Excel Sheet" : "Document"}</strong>
+            Creating <strong className="text-zinc-200">{isSheet ? "Spreadsheet" : "Document"}</strong>
             {title.trim() ? `: "${title.trim()}"` : ""}
           </span>
           <div className="flex items-center gap-2 ml-auto">
@@ -536,7 +536,7 @@ export function DocCreateModal({
                 {submitting
                   ? "Creating..."
                   : isSheet
-                    ? "Create Excel Sheet"
+                    ? "Create Spreadsheet"
                     : "Create Document"}
               </span>
             </button>

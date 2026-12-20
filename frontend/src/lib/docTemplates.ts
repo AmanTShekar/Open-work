@@ -138,7 +138,7 @@ export const DOC_STARTER_TEMPLATES: DocStarterTemplate[] = [
   {
     id: "blank-doc",
     name: "Blank Document",
-    description: "Clean Notion-style page for notes, specs, checklists, and links.",
+    description: "Clean page for notes, specs, checklists, and links.",
     docType: "doc",
     category: "Blank",
     defaultTitle: "Untitled Page",
@@ -152,7 +152,7 @@ export const DOC_STARTER_TEMPLATES: DocStarterTemplate[] = [
   },
   {
     id: "blank-sheet",
-    name: "Blank Excel Sheet",
+    name: "Blank Spreadsheet",
     description: "Empty spreadsheet workbook with formulas and .xlsx import/export.",
     docType: "sheet",
     category: "Blank",

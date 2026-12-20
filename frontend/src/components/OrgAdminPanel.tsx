@@ -525,7 +525,7 @@ export function OrgAdminPanel({
         permissions: OWNER_ROLE_PRESETS[quickRolePreset],
         position: posMap[quickRolePreset],
       });
-      setSuccessMsg(`Created Discord role "${quickRoleName.trim()}".`);
+      setSuccessMsg(`Created role "${quickRoleName.trim()}".`);
       setQuickRoleName("");
       await loadGovernanceGroup(govGroupId);
       onWorkspaceRefresh?.();
@@ -542,7 +542,7 @@ export function OrgAdminPanel({
     setAssigningUserId(userId);
     try {
       await api.assignMember(govGroupId, userId, roleId);
-      setSuccessMsg("Updated Discord role assignment cleanly.");
+      setSuccessMsg("Updated role assignment cleanly.");
       await loadGovernanceGroup(govGroupId);
       onWorkspaceRefresh?.();
     } catch (e) {
@@ -1107,7 +1107,7 @@ export function OrgAdminPanel({
 
       {/* Channels & Discord Roles */}
       {(activeSection === "all" || activeSection === "governance") && groups.length > 0 && (
-        <section aria-label="Discord Channels and Roles Governance" className="space-y-4">
+        <section aria-label="Channels and Roles Governance" className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2">
               <Shield className="w-4 h-4 text-emerald-400" />

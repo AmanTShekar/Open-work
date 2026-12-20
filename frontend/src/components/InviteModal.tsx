@@ -250,7 +250,7 @@ export function InviteModal({
             <div className="min-w-0">
               <h2 className="text-base font-bold text-white truncate">Invite Teammates to {orgName}</h2>
               <p className="text-xs text-zinc-400">
-                Assign a Work Group, Discord role &amp; private channels automatically upon join
+                Assign a Work Group, role &amp; private channels automatically upon join
               </p>
             </div>
           </div>
@@ -322,7 +322,7 @@ export function InviteModal({
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
-                  Assigned Discord Role
+                  Assigned Role
                 </label>
                 <select
                   value={selectedRoleId}

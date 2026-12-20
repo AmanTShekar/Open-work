@@ -524,7 +524,7 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
           </h1>
           <p className="text-[13px] text-zinc-400 mt-1">
             {mode === "setup"
-              ? "Guided Organization & Discord-Style Workspace Setup"
+              ? "Guided Organization & Workspace Setup"
               : mode === "join"
                 ? bootstrap?.registration_mode === "invite_only"
                   ? "Invite-Only Registration · Verify Your Invite Code"
@@ -817,12 +817,12 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                   </div>
                 </div>
 
-                {/* Discord Roles Builder */}
+                {/* Roles Builder */}
                 <div className="rounded-xl border border-zinc-800 bg-zinc-900/40 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-white flex items-center gap-1.5">
                       <Shield className="w-3.5 h-3.5 text-indigo-400" />
-                      Discord-Style Roles
+                      Workspace Roles
                     </span>
                     <span className="text-[11px] text-zinc-400">Built-in + Custom Roles</span>
                   </div>
@@ -947,7 +947,7 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                     <input type="checkbox" checked={createShareLink} onChange={(e) => setCreateShareLink(e.target.checked)} className="accent-indigo-500 w-4 h-4" />
                     <div>
                       <p className="font-semibold text-white">Create a copyable Team Invite Link</p>
-                      <p className="text-[11px] text-zinc-400">Share via WhatsApp, Slack, or email (expires in 7 days)</p>
+                      <p className="text-[11px] text-zinc-400">Share via messaging or email (expires in 7 days)</p>
                     </div>
                   </label>
                   {createShareLink && (
@@ -1151,7 +1151,7 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                   <span>
                     {bootstrap?.registration_mode === "invite_only"
                       ? `${bootstrap.organization?.name || "This organization"} requires an invite code or invite link from an administrator before creating an account.`
-                      : "Enter your OW-XXXX-XXXX invite code to join with your assigned server & Discord role."}
+                      : "Enter your OW-XXXX-XXXX invite code to join with your assigned server & role."}
                   </span>
                 </p>
               )}

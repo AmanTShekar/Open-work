@@ -546,7 +546,7 @@ export function SpreadsheetEditor({
             className="flex-1 text-xl font-bold tracking-tight bg-transparent text-white focus:outline-none truncate"
           />
           <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Excel (.xlsx)
+            <FileSpreadsheet className="w-3.5 h-3.5" /> Sheet (.xlsx)
           </span>
         </div>
 
@@ -584,7 +584,7 @@ export function SpreadsheetEditor({
             <button
               type="button"
               onClick={onOpenCreate}
-              title="New Document, Excel Sheet, or Template"
+              title="New Document, Spreadsheet, or Template"
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
             >
               <Plus className="w-4 h-4" />
@@ -597,7 +597,7 @@ export function SpreadsheetEditor({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSwitchToDoc()}
-                title="Convert this Excel Sheet into a Notion Document"
+                title="Convert this spreadsheet into a Document"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition disabled:opacity-50"
               >
                 <FileText className="w-4 h-4" />

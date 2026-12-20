@@ -521,7 +521,7 @@ export function SecurityModal({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <Sparkles className="w-4 h-4 text-indigo-400" />
-                      <h3 className="text-base font-semibold text-white">Discord-Style Special ID</h3>
+                      <h3 className="text-base font-semibold text-white">Special ID</h3>
                     </div>
                     <span
                       className={`rounded-full px-3 py-1 text-xs font-medium ${

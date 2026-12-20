@@ -227,7 +227,7 @@ export function SpecialTagCopyButton({
     <button
       type="button"
       onClick={copyTag}
-      title="Copy Discord-style Special ID"
+      title="Copy Special ID"
       className={`inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2 py-0.5 text-xs font-mono text-indigo-300 transition ${className}`}
     >
       <span>{specialHandle}</span>

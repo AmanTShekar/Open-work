@@ -355,7 +355,7 @@ export function NotionEditor({
     try {
       await api.createTask(groupId, {
         title: payload.title,
-        description: `Assigned from Notion page "${title || page.title}"`,
+        description: `Assigned from page "${title || page.title}"`,
         issue_type: "task",
         status: "todo",
         priority: payload.priority,
@@ -443,7 +443,7 @@ export function NotionEditor({
       setDirty(false);
       onUpdated(res.page);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to switch page to Excel Sheet");
+      setError(e instanceof Error ? e.message : "Failed to switch page to Spreadsheet");
     } finally {
       setSaving(false);
     }
@@ -509,7 +509,7 @@ export function NotionEditor({
             <button
               type="button"
               onClick={onOpenCreate}
-              title="New Document, Excel Sheet, or Template"
+              title="New Document, Spreadsheet, or Template"
               className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
             >
               <Plus className="w-4 h-4" />
@@ -522,11 +522,11 @@ export function NotionEditor({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleSwitchToSheet()}
-                title="Convert this document into an editable Excel Spreadsheet"
+                title="Convert this document into an editable Spreadsheet"
                 className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-[13px] font-medium text-emerald-300 transition disabled:opacity-50"
               >
                 <FileSpreadsheet className="w-4 h-4" />
-                <span className="hidden md:inline">Use as Excel Sheet</span>
+                <span className="hidden md:inline">Use as Sheet</span>
               </button>
               <ManualSaveButton
                 saving={saving}
@@ -640,7 +640,7 @@ export function NotionEditor({
                   ? "border-white bg-white text-zinc-950 font-semibold"
                   : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200"
               }`}
-              title="Assign a trackable task & deadline from this Notion page"
+              title="Assign a trackable task & deadline from this page"
             >
               <CalendarPlus className="w-3.5 h-3.5" />
               <span>Assign Task + Deadline</span>

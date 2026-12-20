@@ -2159,7 +2159,7 @@ export function ChatHub({
                             type="button"
                             onClick={() => onOpenTasks("notion")}
                             className="rounded-md px-1.5 py-0.5 text-emerald-300 hover:bg-emerald-500/10 transition"
-                            title="Open Notion Tasks & Deadlines"
+                            title="Open Tasks & Deadlines"
                           >
                             Tasks
                           </button>
@@ -2290,7 +2290,7 @@ export function ChatHub({
                             className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 transition flex items-center gap-1.5"
                           >
                             <Plus className="w-3.5 h-3.5" />
-                            <span>Create Doc or Excel Sheet</span>
+                            <span>Create Doc or Spreadsheet</span>
                           </button>
                         )}
                       </div>
@@ -2697,7 +2697,7 @@ export function ChatHub({
                   <button
                     type="button"
                     onClick={() => onPopOutDM(activeChannel)}
-                    title="Pop out as WhatsApp-style floating chat window"
+                    title="Pop out as floating chat window"
                     className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] text-zinc-200 transition"
                   >
                     <PictureInPicture2 className="w-4 h-4 text-emerald-400" />
@@ -2766,7 +2766,7 @@ export function ChatHub({
                 <button
                   type="button"
                   onClick={() => setSidePanel((prev) => (prev === "members" ? "none" : "members"))}
-                  title="Show Active Members & Online Roster (Discord style)"
+                  title="Show Active Members & Online Roster"
                   className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-medium transition ${
                     sidePanel === "members"
                       ? "border-white bg-white text-zinc-950"
@@ -4210,7 +4210,7 @@ export function ChatHub({
               <div className="space-y-3">
                 {sortedRoles.length > 0 && (
                   <div>
-                    <p className="text-[11px] text-zinc-400 mb-1.5">Allowed Discord Roles</p>
+                    <p className="text-[11px] text-zinc-400 mb-1.5">Allowed Roles</p>
                     <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
                       {sortedRoles.map((r) => {
                         const sel = newChRoles.includes(r.id);
@@ -4630,7 +4630,7 @@ export function ChatHub({
                 <div className="space-y-3">
                   {sortedRoles.length > 0 && (
                     <div>
-                      <p className="text-[11px] text-zinc-400 mb-1.5">Allowed Discord Roles</p>
+                      <p className="text-[11px] text-zinc-400 mb-1.5">Allowed Roles</p>
                       <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
                         {sortedRoles.map((r) => {
                           const sel = editChRoles.includes(r.id);

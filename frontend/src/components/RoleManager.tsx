@@ -345,7 +345,7 @@ export function RoleManager({
         <div>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white">Roles &amp; Members</h2>
           <p className="text-xs sm:text-sm text-zinc-400 mt-1">
-            Manage group roles, granular channel &amp; asset permissions, and member access — Discord style.
+            Manage group roles, granular channel &amp; asset permissions, and member access.
           </p>
         </div>
 

@@ -418,7 +418,7 @@ export function AutoSavePreferencesPanel({ userId }: { userId?: string }) {
               <kbd className="rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
                 {shortcut}
               </kbd>
-              <span>saves immediately anytime in Docs or Excel Sheets.</span>
+              <span>saves immediately anytime in Docs or Sheets.</span>
             </li>
           </ul>
         </div>

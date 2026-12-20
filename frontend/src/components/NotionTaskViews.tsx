@@ -437,7 +437,7 @@ export function QuickNotionTaskBar({
   users,
   defaultDateKey,
   initialTitle = "",
-  placeholder = "Quick add Notion task, assign people & deadline...",
+  placeholder = "Quick add task, assign people & deadline...",
   submitLabel = "Add Task",
   onSubmit,
   onClearDefaultDate,
@@ -507,7 +507,7 @@ export function QuickNotionTaskBar({
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder={placeholder}
-            aria-label="Quick Notion task title"
+            aria-label="Quick task title"
             className="w-full bg-transparent text-[13px] text-white placeholder:text-zinc-500 focus:outline-none"
           />
         </div>
@@ -893,14 +893,14 @@ export function NotionTaskDatabaseView({
                             <button
                               type="button"
                               onClick={() => onOpenDoc(linkedDocId)}
-                              title="Open linked Notion Page"
+                              title="Open linked page"
                               className="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-900 hover:bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-200 shrink-0 transition"
                             >
                               <FileText className="w-3 h-3 text-emerald-400" /> Doc
                             </button>
                           ) : (
                             <span
-                              title="Created from a Notion Page"
+                              title="Created from a page"
                               className="inline-flex items-center gap-1 rounded-md border border-zinc-700/80 bg-zinc-900 px-1.5 py-0.5 text-[10px] text-zinc-300 shrink-0"
                             >
                               <FileText className="w-3 h-3 text-emerald-400" /> Doc
@@ -1038,7 +1038,7 @@ export function NotionTaskDatabaseView({
               {orderedTasks.length === 0 && (
                 <tr>
                   <td colSpan={7} className="px-4 py-10 text-center text-sm text-zinc-400">
-                    No tasks match your filters. Use the Notion bar above to assign a task &amp; deadline.
+                    No tasks match your filters. Use the bar above to assign a task &amp; deadline.
                   </td>
                 </tr>
               )}

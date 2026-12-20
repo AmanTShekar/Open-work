@@ -1142,7 +1142,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     chat: activeGroup?.name || "Group Chat",
     dm: "Direct Messages",
     doc: activePage?.title || "Docs & Sheets",
-    tasks: "Notion Tasks & Deadlines",
+    tasks: "Tasks & Deadlines",
     jira: "Jira Board & Sprints",
     media: "Media & Files",
     git: "Git Code Hub",
@@ -1370,8 +1370,8 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     type="button"
                     onClick={() => setTab("tasks")}
                     aria-current={tab === "tasks" ? "page" : undefined}
-                    title={`Notion Tasks & Deadlines (${tasks.filter((t) => isNotionTaskItem(t) && t.status !== "done").length})`}
-                    aria-label="Notion Tasks & Deadlines"
+                    title={`Tasks & Deadlines (${tasks.filter((t) => isNotionTaskItem(t) && t.status !== "done").length})`}
+                    aria-label="Tasks & Deadlines"
                     style={navHighlightStyle(tab === "tasks")}
                     className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                   >
@@ -1770,7 +1770,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                       style={navHighlightStyle(tab === "tasks")}
                       className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                     >
-                      <ListTodo className="w-4 h-4 text-emerald-400" /> Notion Tasks &amp; Deadlines
+                      <ListTodo className="w-4 h-4 text-emerald-400" /> Tasks &amp; Deadlines
                       <span className="ml-auto text-xs font-mono text-zinc-300">
                         {tasks.filter((t) => isNotionTaskItem(t) && t.status !== "done").length}
                       </span>
@@ -1870,9 +1870,9 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     <button
                       type="button"
                       onClick={() => openDocCreateModal(null, "all")}
-                      aria-label="New Document, Excel Sheet, or Template"
+                      aria-label="New Document, Spreadsheet, or Template"
                       className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
-                      title="New Document, Excel Sheet, or Template"
+                      title="New Document, Spreadsheet, or Template"
                     >
                       <Plus className="w-3.5 h-3.5" />
                     </button>
@@ -1894,7 +1894,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                         <button
                           type="button"
                           onClick={() => openDocCreateModal(null, "sheet", "blank-sheet")}
-                          title="Name & create a new Excel Sheet"
+                          title="Name & create a new Spreadsheet"
                           className="h-8 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] hover:bg-emerald-500/15 hover:border-emerald-500/40 px-1.5 text-[11px] font-medium text-emerald-300 flex items-center justify-center gap-1 transition"
                         >
                           <FileSpreadsheet className="w-3 h-3 shrink-0" />
@@ -1956,7 +1956,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 setShowActiveRosterPopover((v) => !v);
               }}
               aria-expanded={showActiveRosterPopover}
-              title="View active, away, busy & offline members (Discord style)"
+              title="View active, away, busy & offline members"
               className={`w-full rounded-xl border px-2.5 py-1.5 flex items-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
                 showActiveRosterPopover
                   ? "border-emerald-500/45 bg-emerald-500/10 text-white"
@@ -2536,7 +2536,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                       No docs or sheets in {activeGroup.name} yet
                     </h3>
                     <p className="text-[13px] text-zinc-400">
-                      Create a named Notion Document, an Excel Workbook, or start from a template with custom access rights.
+                      Create a named Document, Spreadsheet, or start from a template with custom access rights.
                     </p>
                   </div>
                   {canEditDocs && (
@@ -2553,7 +2553,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                         onClick={() => openDocCreateModal(null, "sheet", "blank-sheet")}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-4 py-2 text-[13px] font-medium text-emerald-300 transition"
                       >
-                        <FileSpreadsheet className="w-4 h-4" /> New Excel Sheet
+                        <FileSpreadsheet className="w-4 h-4" /> New Spreadsheet
                       </button>
                       <button
                         type="button"
