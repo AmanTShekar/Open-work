@@ -48,20 +48,23 @@ export function ActiveMembersList({
   function renderEntryRow(entry: RosterEntry) {
     const { user: u, member, isSelf, isConnected, effectiveStatus } = entry;
     const statusMeta = getStatusMeta(effectiveStatus, u.presence_settings);
-    const subtitle = u.custom_status || member?.role_name || statusMeta.label;
+    const specialTag = formatSpecialTag(u);
+    const statusLine = u.custom_status
+      ? u.custom_status
+      : `${statusMeta.label}${specialTag ? ` · ${specialTag}` : ""}`;
 
     return (
       <div
         key={u.id}
-        className={`group flex items-center justify-between gap-2 rounded-xl px-2 py-1.5 transition hover:bg-zinc-800/70 ${
-          effectiveStatus === "offline" ? "opacity-70 hover:opacity-100" : ""
+        className={`group flex items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 transition hover:bg-zinc-800/75 ${
+          effectiveStatus === "offline" ? "opacity-65 hover:opacity-100" : ""
         }`}
       >
         <button
           type="button"
           onClick={() => onInspectProfile?.(u.id)}
           className="flex items-center gap-2.5 min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded-lg"
-          title={`View ${u.display_name} (${formatSpecialTag(u)})`}
+          title={`View ${u.display_name}${specialTag ? ` (${specialTag})` : ""}`}
         >
           <PersonalizedAvatar
             user={u}
@@ -71,8 +74,8 @@ export function ActiveMembersList({
             showStatusDot
             showBadge={false}
           />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 min-w-0">
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex items-center gap-1.5 min-w-0">
               <RoleIdentityIcon
                 roleName={member?.role_name}
                 rolePosition={member?.role_position}
@@ -99,14 +102,14 @@ export function ActiveMembersList({
                 settings={u.presence_settings}
                 sizeClass="w-2.5 h-2.5"
               />
-              <span className="truncate">{subtitle}</span>
+              <span className="truncate">{statusLine}</span>
             </div>
           </div>
         </button>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
           {(member || u.is_org_owner) && (
-            <span className="hidden sm:inline-flex">
+            <span className="inline-flex max-w-[104px] truncate">
               <RoleBadge
                 compact
                 roleName={member?.role_name}
@@ -122,7 +125,7 @@ export function ActiveMembersList({
               onClick={() => onStartDM(u.id)}
               aria-label={`Direct message ${u.display_name}`}
               title={`Message ${u.display_name}`}
-              className="p-1.5 min-h-[30px] min-w-[30px] inline-flex items-center justify-center rounded-lg border border-transparent hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-indigo-300 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition"
+              className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-transparent hover:border-zinc-700 hover:bg-zinc-900 text-zinc-400 hover:text-indigo-300 opacity-85 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition"
             >
               <MessageSquare className="w-3.5 h-3.5" />
             </button>
@@ -156,15 +159,25 @@ export function ActiveMembersList({
       </div>
 
       <div className="p-2.5 border-b border-zinc-800/70 shrink-0">
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="relative flex items-center">
+          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 pointer-events-none" />
           <input
-            type="search"
+            type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Find member, role, or #tag..."
-            className="w-full min-h-[34px] rounded-lg border border-zinc-800 bg-zinc-950 pl-8 pr-2.5 text-base sm:text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+            className="w-full min-h-[34px] rounded-lg border border-zinc-800 bg-zinc-950 pl-8 pr-8 text-base sm:text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
           />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              aria-label="Clear search"
+              className="absolute right-2 p-1 text-zinc-400 hover:text-white"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
         </div>
       </div>
 

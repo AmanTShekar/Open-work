@@ -756,6 +756,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       } else if (e.key === "Escape") {
         setShowPalette(false);
         setShowNotifications(false);
+        setShowActiveRosterPopover(false);
         setMobileMenuOpen(false);
       }
     }
@@ -1950,37 +1951,6 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
 
         {/* Landing Preference, Active Members Trigger & User Identity Footer */}
         <div className="relative border-t border-zinc-800/80 bg-zinc-950/90">
-          {showActiveRosterPopover && (
-            <>
-              <div
-                className="fixed inset-0 z-40 bg-black/50 md:bg-transparent"
-                onClick={() => setShowActiveRosterPopover(false)}
-              />
-              <div
-                role="dialog"
-                aria-label="Active workspace members"
-                className="fixed inset-x-3 bottom-24 z-50 h-[62dvh] max-h-[440px] md:inset-x-auto md:absolute md:bottom-full md:left-2 md:mb-2 md:w-[310px] md:h-[420px] rounded-2xl border border-zinc-800 bg-[#0d0d11]/98 backdrop-blur-md shadow-2xl overflow-hidden flex flex-col"
-              >
-                <ActiveMembersList
-                  allUsers={allUsers}
-                  members={activeGroup ? groupMembers : undefined}
-                  onlineUserIds={onlineUserIds}
-                  currentUser={user}
-                  title={activeGroup ? `${activeGroup.name} Members` : "Workspace Members"}
-                  onInspectProfile={(uid) => {
-                    setShowActiveRosterPopover(false);
-                    setInspectUserId(uid);
-                  }}
-                  onStartDM={(uid) => {
-                    setShowActiveRosterPopover(false);
-                    setMobileMenuOpen(false);
-                    void handleStartDMWithUser([uid], true);
-                  }}
-                  onClose={() => setShowActiveRosterPopover(false)}
-                />
-              </div>
-            </>
-          )}
           <div className="px-3 pt-2 pb-0.5">
             <button
               type="button"
@@ -3086,6 +3056,41 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
         onClose={() => setDocCreateModal((prev) => ({ ...prev, open: false }))}
         onCreate={handleCreateDocOrSheet}
       />
+
+      {/* Members Roster Overlay rendered at root level so it never clips under sidebars */}
+      {showActiveRosterPopover && (
+        <>
+          <div
+            className="fixed inset-0 z-[65] bg-black/55 md:bg-black/20 backdrop-blur-[1px]"
+            onClick={() => setShowActiveRosterPopover(false)}
+          />
+          <div
+            role="dialog"
+            aria-label="Active workspace members"
+            className={`fixed inset-x-3 bottom-3 max-h-[78dvh] h-[460px] z-[70] md:inset-x-auto md:bottom-4 md:w-[348px] md:h-[500px] md:max-h-[calc(100dvh-2rem)] rounded-2xl border border-zinc-700/80 bg-[#0d0d12]/98 backdrop-blur-xl shadow-2xl overflow-hidden flex flex-col ${
+              collapsedSidebar ? "md:left-[88px]" : "md:left-[288px] lg:left-[304px]"
+            }`}
+          >
+            <ActiveMembersList
+              allUsers={allUsers}
+              members={activeGroup ? groupMembers : undefined}
+              onlineUserIds={onlineUserIds}
+              currentUser={user}
+              title={activeGroup ? `${activeGroup.name} Members` : "Workspace Members"}
+              onInspectProfile={(uid) => {
+                setShowActiveRosterPopover(false);
+                setInspectUserId(uid);
+              }}
+              onStartDM={(uid) => {
+                setShowActiveRosterPopover(false);
+                setMobileMenuOpen(false);
+                void handleStartDMWithUser([uid], true);
+              }}
+              onClose={() => setShowActiveRosterPopover(false)}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }
