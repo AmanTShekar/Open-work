@@ -46,6 +46,7 @@ import {
 } from "@/lib/types";
 import { RoleBadge } from "./IdentityBadges";
 import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
+import { PasswordInput } from "./PasswordInput";
 import { PersonalizedAvatar, StatusIndicatorGlyph, formatSpecialTag, getStatusMeta } from "./UserProfileUI";
 
 const OWNER_ROLE_PRESETS = {
@@ -1435,8 +1436,7 @@ export function OrgAdminPanel({
                 <label className="block text-[11px] font-medium text-zinc-400">
                   SMTP Password {mailHasPass ? "(saved encrypted)" : ""}
                 </label>
-                <input
-                  type="password"
+                <PasswordInput
                   value={mailPass}
                   onChange={(e) => setMailPass(e.target.value)}
                   placeholder={mailHasPass ? "Leave blank to keep saved password" : "App Password or SMTP secret"}
@@ -1623,9 +1623,8 @@ export function OrgAdminPanel({
                 <label htmlFor="admin-user-pass" className="block text-[11px] font-medium text-zinc-400">
                   Temporary Password
                 </label>
-                <input
+                <PasswordInput
                   id="admin-user-pass"
-                  type="password"
                   required
                   minLength={8}
                   value={password}

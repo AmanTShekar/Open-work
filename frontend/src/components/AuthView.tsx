@@ -28,6 +28,7 @@ import {
   type UserSummary,
 } from "@/lib/types";
 import { OpenWorkLogo } from "./OpenWorkLogo";
+import { PasswordInput } from "./PasswordInput";
 import { RoleBadge } from "./IdentityBadges";
 
 interface AuthViewProps {
@@ -610,8 +611,7 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                   Forgot password?
                 </button>
               </div>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
@@ -695,11 +695,11 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                         </span>
                       )}
                     </div>
-                    <input type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="8+ characters" className={inputClass} />
+                    <PasswordInput required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="8+ characters" className={inputClass} />
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">Confirm Password</label>
-                    <input type="password" required minLength={8} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Repeat password" className={inputClass} />
+                    <PasswordInput required minLength={8} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Repeat password" className={inputClass} />
                   </div>
                 </div>
               </div>
@@ -1215,11 +1215,11 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-400 mb-1">Password</label>
-                  <input type="password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 8 characters" className={inputClass} />
+                  <PasswordInput required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Minimum 8 characters" className={inputClass} />
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-400 mb-1">Confirm Password</label>
-                  <input type="password" required minLength={8} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Repeat password" className={inputClass} />
+                  <PasswordInput required minLength={8} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Repeat password" className={inputClass} />
                 </div>
                 <button
                   type="submit"
@@ -1282,11 +1282,11 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-400 mb-1">New Password</label>
-                  <input type="password" required minLength={8} value={forgotNewPassword} onChange={(e) => setForgotNewPassword(e.target.value)} placeholder="Minimum 8 characters" className={inputClass} />
+                  <PasswordInput required minLength={8} value={forgotNewPassword} onChange={(e) => setForgotNewPassword(e.target.value)} placeholder="Minimum 8 characters" className={inputClass} />
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-400 mb-1">Confirm New Password</label>
-                  <input type="password" required minLength={8} value={forgotConfirm} onChange={(e) => setForgotConfirm(e.target.value)} placeholder="Repeat password" className={inputClass} />
+                  <PasswordInput required minLength={8} value={forgotConfirm} onChange={(e) => setForgotConfirm(e.target.value)} placeholder="Repeat password" className={inputClass} />
                 </div>
                 <button
                   type="submit"

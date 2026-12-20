@@ -38,6 +38,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { API_BASE, api, uploadAssetFile } from "@/lib/api";
+import { PasswordInput } from "./PasswordInput";
 import type {
   AnnotationDTO,
   ApprovalStatus,
@@ -1853,8 +1854,7 @@ export function MediaHub({
                 </select>
               </div>
 
-              <input
-                type="password"
+              <PasswordInput
                 value={sharePassword}
                 onChange={(e) => setSharePassword(e.target.value)}
                 placeholder="Optional password (8+ chars, leave blank for open link)"

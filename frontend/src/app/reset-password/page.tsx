@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CheckCircle2, KeyRound } from "lucide-react";
 import { api } from "@/lib/api";
 import { OpenWorkLogo } from "@/components/OpenWorkLogo";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
@@ -107,8 +108,7 @@ export default function ResetPasswordPage() {
             )}
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">New Password</label>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={8}
                 value={newPassword}
@@ -119,8 +119,7 @@ export default function ResetPasswordPage() {
             </div>
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">Confirm Password</label>
-              <input
-                type="password"
+              <PasswordInput
                 required
                 minLength={8}
                 value={confirm}

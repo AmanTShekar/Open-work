@@ -25,6 +25,7 @@ import { mergePresenceSettings } from "@/lib/presenceEngine";
 import type { SessionDTO, UserSummary } from "@/lib/types";
 import { PresenceCustomizationPanel } from "./PresenceCustomizationPanel";
 import { AutoSavePreferencesPanel } from "./SaveStatusControls";
+import { PasswordInput } from "./PasswordInput";
 import {
   AVATAR_BADGE_OPTIONS,
   PROFILE_ACCENT_PRESETS,
@@ -937,13 +938,13 @@ export function SecurityModal({
 
                   {twoFAEnabled && (
                     <form onSubmit={handleDisable2FA} className="flex flex-col sm:flex-row gap-3 pt-1">
-                      <input
-                        type="password"
+                      <PasswordInput
                         required
                         value={disablePw}
                         onChange={(e) => setDisablePw(e.target.value)}
                         placeholder="Confirm password to disable 2FA"
-                        className="flex-1 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm"
+                        wrapperClassName="sm:flex-1"
+                        className="w-full rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2.5 text-sm"
                       />
                       <button
                         type="submit"
@@ -965,16 +966,14 @@ export function SecurityModal({
                     </div>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                    <input
-                      type="password"
+                    <PasswordInput
                       required
                       value={curPw}
                       onChange={(e) => setCurPw(e.target.value)}
                       placeholder="Current password"
                       className={inputClass}
                     />
-                    <input
-                      type="password"
+                    <PasswordInput
                       required
                       minLength={8}
                       value={newPw}

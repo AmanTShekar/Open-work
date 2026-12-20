@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Check, CheckCircle2, Copy, Download, Link2, RefreshCw, Unplug, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { JiraConnectionDTO, SprintDTO } from "@/lib/types";
+import { PasswordInput } from "./PasswordInput";
 
 export function JiraSyncModal({
   groupId,
@@ -190,8 +191,7 @@ export function JiraSyncModal({
               <label className="block text-zinc-400 mb-1">
                 Atlassian API Token {connection?.connected ? "(leave blank to keep)" : ""}
               </label>
-              <input
-                type="password"
+              <PasswordInput
                 required={!connection?.connected}
                 value={apiToken}
                 onChange={(e) => setApiToken(e.target.value)}
