@@ -236,7 +236,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const [showNotifications, setShowNotifications] = useState(false);
   const [browserPushPerm, setBrowserPushPerm] = useState<string>("default");
   const [showSecurity, setShowSecurity] = useState(false);
-  const [securityModalTab, setSecurityModalTab] = useState<"profile" | "appearance" | "security">("profile");
+  const [securityModalTab, setSecurityModalTab] = useState<"profile" | "appearance" | "editor" | "security">("profile");
   const [showStatusPopover, setShowStatusPopover] = useState(false);
   const [showActiveRosterPopover, setShowActiveRosterPopover] = useState(false);
   const [collapsedSidebar, setCollapsedSidebar] = useState(false);
@@ -2497,12 +2497,17 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 activePage.doc_type === "sheet" ? (
                   <SpreadsheetEditor
                     groupId={activeGroup.id}
+                    userId={user.id}
                     page={activePage}
                     pages={pages}
                     roles={groupRoles}
                     canEdit={canEditDocs && activePage.can_edit !== false}
                     canConfigureAccess={Boolean(activePage.is_author || canAdminGroup || user.is_org_owner)}
                     onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "sheet", "blank-sheet") : undefined}
+                    onOpenEditorSettings={() => {
+                      setSecurityModalTab("editor");
+                      setShowSecurity(true);
+                    }}
                     onUpdated={(updated) => {
                       setActivePage(updated);
                       setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
@@ -2520,6 +2525,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 ) : (
                   <NotionEditor
                     groupId={activeGroup.id}
+                    userId={user.id}
                     page={activePage}
                     pages={pages}
                     roles={groupRoles}
@@ -2529,6 +2535,10 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     pageTasks={tasks}
                     canManageTasks={canManageTasks}
                     onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "doc", "blank-doc") : undefined}
+                    onOpenEditorSettings={() => {
+                      setSecurityModalTab("editor");
+                      setShowSecurity(true);
+                    }}
                     onTasksChanged={() => api.listTasks(activeGroup.id).then((r) => setTasks(r.tasks))}
                     onOpenTask={(issueId) => {
                       setTaskFocusRequest({ issueId, seq: Date.now() });

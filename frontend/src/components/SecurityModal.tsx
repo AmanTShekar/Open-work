@@ -6,6 +6,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  FileText,
   KeyRound,
   Loader2,
   Palette,
@@ -23,6 +24,7 @@ import { api } from "@/lib/api";
 import { mergePresenceSettings } from "@/lib/presenceEngine";
 import type { SessionDTO, UserSummary } from "@/lib/types";
 import { PresenceCustomizationPanel } from "./PresenceCustomizationPanel";
+import { AutoSavePreferencesPanel } from "./SaveStatusControls";
 import {
   AVATAR_BADGE_OPTIONS,
   PROFILE_ACCENT_PRESETS,
@@ -31,7 +33,7 @@ import {
   STATUS_OPTIONS,
 } from "./UserProfileUI";
 
-type SettingsTab = "profile" | "appearance" | "security";
+type SettingsTab = "profile" | "appearance" | "editor" | "security";
 
 interface SecurityModalProps {
   user: UserSummary;
@@ -288,6 +290,12 @@ export function SecurityModal({
           subtitle: "Active/inactive theme, away & calls",
           Icon: SlidersHorizontal,
         },
+        {
+          key: "editor",
+          label: "Docs & Auto-Save",
+          subtitle: "Auto-save ON/OFF, delay & alerts",
+          Icon: FileText,
+        },
       ],
     },
     {
@@ -311,6 +319,10 @@ export function SecurityModal({
     appearance: {
       title: "Colors & Teams Auto-Rules",
       subtitle: "Configure active vs inactive colors, dot palette, away detection, and call/schedule rules.",
+    },
+    editor: {
+      title: "Docs, Sheets & Auto-Save",
+      subtitle: "Turn Auto-Save on or off, set save delay, manage save confirmation alerts, and view shortcuts.",
     },
     security: {
       title: "Security, 2FA & Sessions",
@@ -847,6 +859,8 @@ export function SecurityModal({
                 onError={setErr}
                 onClose={onClose}
               />
+            ) : modalTab === "editor" ? (
+              <AutoSavePreferencesPanel userId={user.id} />
             ) : (
               <div className="space-y-6">
                 {/* TOTP 2FA with Scannable QR */}

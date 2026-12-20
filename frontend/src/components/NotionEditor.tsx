@@ -28,7 +28,6 @@ import {
   Info,
   Quote,
   RefreshCw,
-  Save,
   Search,
   Trash2,
   RotateCcw,
@@ -46,9 +45,17 @@ import {
 import { PageAccessStatusStrip } from "./PageAccessEditor";
 import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
 import { normalizePageIconKey, PAGE_ICON_OPTIONS, PageIcon } from "./PageIcon";
+import {
+  ManualSaveButton,
+  SaveNotificationToast,
+  TopSaveStatusPill,
+  useAutoSavePreferences,
+  type SaveToastPayload,
+} from "./SaveStatusControls";
 
 interface NotionEditorProps {
   groupId: string;
+  userId?: string;
   page: PageDTO;
   pages?: PageDTO[];
   roles?: RoleDTO[];
@@ -60,12 +67,14 @@ interface NotionEditorProps {
   onUpdated: (page: PageDTO) => void;
   onTrashed: (pageId: string) => void;
   onOpenCreate?: () => void;
+  onOpenEditorSettings?: () => void;
   onTasksChanged?: () => void;
   onOpenTask?: (taskId: string) => void;
 }
 
 export function NotionEditor({
   groupId,
+  userId,
   page,
   pages = [],
   roles = [],
@@ -77,14 +86,20 @@ export function NotionEditor({
   onUpdated,
   onTrashed,
   onOpenCreate,
+  onOpenEditorSettings,
   onTasksChanged,
   onOpenTask,
 }: NotionEditorProps) {
+  const { settings: autoSaveSettings, updateSettings: updateAutoSaveSettings } = useAutoSavePreferences(userId);
   const [title, setTitle] = useState(page.title);
   const [icon, setIcon] = useState(() => normalizePageIconKey(page.icon, page.doc_type));
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [editSeq, setEditSeq] = useState(0);
   const [savedAt, setSavedAt] = useState<string>("");
+  const [lastSaveMode, setLastSaveMode] = useState<"manual" | "auto" | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+  const [saveToast, setSaveToast] = useState<SaveToastPayload | null>(null);
   const [error, setError] = useState("");
   const [slashMenuOpen, setSlashMenuOpen] = useState(false);
   const [showTaskComposer, setShowTaskComposer] = useState(false);
@@ -92,8 +107,21 @@ export function NotionEditor({
   const [insertChecklistLine, setInsertChecklistLine] = useState(true);
 
   const loadedPageIdRef = useRef<string>("");
+  const suppressDirtyRef = useRef(false);
+  const editRevRef = useRef(0);
+  const inFlightSaveRef = useRef(false);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const justSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingFlushRef = useRef<(() => void) | null>(null);
+
+  const markEdited = useCallback(() => {
+    if (!canEdit || suppressDirtyRef.current) return;
+    editRevRef.current += 1;
+    setEditSeq((n) => n + 1);
+    setDirty(true);
+    setJustSaved(false);
+  }, [canEdit]);
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -108,9 +136,7 @@ export function NotionEditor({
     ],
     content: (page.content_json as Record<string, unknown>) || { type: "doc", content: [{ type: "paragraph" }] },
     onUpdate: () => {
-      if (canEdit) {
-        setDirty(true);
-      }
+      markEdited();
     },
     editorProps: {
       attributes: {
@@ -137,37 +163,79 @@ export function NotionEditor({
         pendingFlushRef.current = null;
       }
       loadedPageIdRef.current = page.id;
+      editRevRef.current = 0;
+      setEditSeq(0);
       setTitle(page.title);
       setIcon(normalizePageIconKey(page.icon, page.doc_type));
       setDirty(false);
+      setLastSaveMode(null);
+      setSavedAt("");
+      setJustSaved(false);
       setError("");
       if (page.content_json) {
+        suppressDirtyRef.current = true;
         editor.commands.setContent(page.content_json);
+        queueMicrotask(() => {
+          suppressDirtyRef.current = false;
+        });
       }
     }
   }, [page.id, page.title, page.icon, page.doc_type, page.content_json, canEdit, editor]);
 
-  const saveNow = useCallback(async () => {
-    if (!canEdit || !editor) return;
-    setSaving(true);
-    setError("");
-    try {
-      const res = await api.updatePage(groupId, page.id, {
-        title: title.trim() || "Untitled",
-        icon: icon.trim() || "doc",
-        content_json: editor.getJSON() as Record<string, unknown>,
-      });
-      onUpdated(res.page);
-      setDirty(false);
-      setSavedAt(new Date().toLocaleTimeString());
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save page");
-    } finally {
-      setSaving(false);
-    }
-  }, [canEdit, editor, groupId, page.id, title, icon, onUpdated]);
+  const triggerSaveFeedback = useCallback(
+    (mode: "manual" | "auto", savedTitle: string, formattedTime: string) => {
+      if (mode === "manual") {
+        setJustSaved(true);
+        if (justSavedTimerRef.current) clearTimeout(justSavedTimerRef.current);
+        justSavedTimerRef.current = setTimeout(() => setJustSaved(false), 2200);
+      }
+      if (autoSaveSettings.showToastNotification) {
+        setSaveToast({ id: Date.now(), mode, title: savedTitle, time: formattedTime });
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setSaveToast(null), 2600);
+      }
+    },
+    [autoSaveSettings.showToastNotification]
+  );
 
-  // Debounced 1.5s auto-save when dirty, plus synchronous flush target on unmount/page switch
+  const saveNow = useCallback(
+    async (trigger: "manual" | "auto" = "manual") => {
+      if (!canEdit || !editor || inFlightSaveRef.current) return;
+      inFlightSaveRef.current = true;
+      const revAtStart = editRevRef.current;
+      const targetTitle = title.trim() || "Untitled";
+      setSaving(true);
+      setError("");
+      try {
+        const res = await api.updatePage(groupId, page.id, {
+          title: targetTitle,
+          icon: icon.trim() || "doc",
+          content_json: editor.getJSON() as Record<string, unknown>,
+        });
+        onUpdated(res.page);
+        const formattedTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        setSavedAt(formattedTime);
+        setLastSaveMode(trigger);
+        triggerSaveFeedback(trigger, res.page.title || targetTitle, formattedTime);
+
+        if (editRevRef.current === revAtStart) {
+          setDirty(false);
+        } else {
+          // User continued editing while request was in flight — keep yellow marker and queue another pass
+          setDirty(true);
+          setEditSeq((n) => n + 1);
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to save page");
+      } finally {
+        inFlightSaveRef.current = false;
+        setSaving(false);
+      }
+    },
+    [canEdit, editor, groupId, page.id, title, icon, onUpdated, triggerSaveFeedback]
+  );
+
+  // Debounced configurable auto-save (resets cleanly on every edit) + safe flush if auto-save is enabled
   useEffect(() => {
     if (!dirty || !canEdit || !editor) {
       pendingFlushRef.current = null;
@@ -177,23 +245,39 @@ export function NotionEditor({
     const snapTitle = title.trim() || "Untitled";
     const snapIcon = icon.trim() || "doc";
     const snapJson = editor.getJSON() as Record<string, unknown>;
-    pendingFlushRef.current = () => {
-      api.updatePage(groupId, targetId, {
-        title: snapTitle,
-        icon: snapIcon,
-        content_json: snapJson,
-      }).catch(() => {});
-    };
+    pendingFlushRef.current = autoSaveSettings.enabled
+      ? () => {
+          api.updatePage(groupId, targetId, {
+            title: snapTitle,
+            icon: snapIcon,
+            content_json: snapJson,
+          }).catch(() => {});
+        }
+      : null;
 
     if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    if (!autoSaveSettings.enabled) {
+      return;
+    }
+    const delayMs = Math.max(500, Math.round(autoSaveSettings.delaySeconds * 1000));
     autoSaveTimerRef.current = setTimeout(() => {
       pendingFlushRef.current = null;
-      saveNow();
-    }, 1500);
+      void saveNow("auto");
+    }, delayMs);
     return () => {
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     };
-  }, [dirty, canEdit, saveNow, editor, groupId, page.id, title, icon]);
+  }, [dirty, editSeq, canEdit, saveNow, editor, groupId, page.id, title, icon, autoSaveSettings.enabled, autoSaveSettings.delaySeconds]);
+
+  useEffect(() => {
+    if (!dirty || !canEdit || autoSaveSettings.enabled) return;
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty, canEdit, autoSaveSettings.enabled]);
 
   useEffect(() => {
     return () => {
@@ -201,6 +285,8 @@ export function NotionEditor({
         pendingFlushRef.current();
         pendingFlushRef.current = null;
       }
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (justSavedTimerRef.current) clearTimeout(justSavedTimerRef.current);
     };
   }, []);
 
@@ -209,7 +295,7 @@ export function NotionEditor({
     function onKeyDown(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        saveNow();
+        void saveNow("manual");
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -358,7 +444,7 @@ export function NotionEditor({
                 value={icon}
                 onChange={(e) => {
                   setIcon(e.target.value);
-                  setDirty(true);
+                  markEdited();
                 }}
                 className="bg-transparent text-xs text-zinc-300 focus:outline-none cursor-pointer"
               >
@@ -376,16 +462,26 @@ export function NotionEditor({
             disabled={!canEdit}
             onChange={(e) => {
               setTitle(e.target.value);
-              setDirty(true);
+              markEdited();
             }}
             placeholder="Untitled page..."
             className="w-full text-2xl sm:text-3xl font-bold tracking-tight bg-transparent text-white placeholder:text-zinc-500 focus:outline-none truncate"
           />
         </div>
 
-        <div className="flex items-center gap-2.5 shrink-0">
-          {dirty && !saving && <span className="text-[13px] text-amber-400 font-medium">Unsaved...</span>}
-          {!dirty && savedAt && <span className="text-[13px] text-zinc-400">Saved {savedAt}</span>}
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <TopSaveStatusPill
+            userId={userId}
+            canEdit={canEdit}
+            saving={saving}
+            dirty={dirty}
+            lastSaveMode={lastSaveMode}
+            savedAt={savedAt}
+            error={error}
+            settings={autoSaveSettings}
+            onUpdateSettings={updateAutoSaveSettings}
+            onOpenFullSettings={onOpenEditorSettings}
+          />
           {onOpenCreate && (
             <button
               type="button"
@@ -399,14 +495,12 @@ export function NotionEditor({
           )}
           {canEdit && (
             <>
-              <button
-                onClick={saveNow}
-                disabled={saving}
-                className="inline-flex items-center gap-2 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition"
-              >
-                <Save className="w-4 h-4" />
-                {saving ? "Saving..." : "Save"}
-              </button>
+              <ManualSaveButton
+                saving={saving}
+                dirty={dirty}
+                justSaved={justSaved}
+                onSave={() => void saveNow("manual")}
+              />
               <button
                 onClick={moveToTrash}
                 aria-label="Move to 30-day Trash"
@@ -691,6 +785,8 @@ export function NotionEditor({
       <div className="mt-2">
         <EditorContent editor={editor} />
       </div>
+
+      <SaveNotificationToast toast={saveToast} onDismiss={() => setSaveToast(null)} />
     </div>
   );
 }

@@ -5,12 +5,19 @@ import dynamic from "next/dynamic";
 import type { WorkbookInstance } from "@fortune-sheet/react";
 import "@fortune-sheet/react/dist/index.css";
 import type ExcelJS from "exceljs";
-import { Download, FileSpreadsheet, Plus, Save, Trash2, Upload } from "lucide-react";
+import { Download, FileSpreadsheet, Plus, Trash2, Upload } from "lucide-react";
 import { api } from "@/lib/api";
 import type { PageAccessConfig } from "@/lib/pageAccess";
 import type { PageDTO, RoleDTO } from "@/lib/types";
 import { PageAccessStatusStrip } from "./PageAccessEditor";
 import { normalizePageIconKey, PageIcon } from "./PageIcon";
+import {
+  ManualSaveButton,
+  SaveNotificationToast,
+  TopSaveStatusPill,
+  useAutoSavePreferences,
+  type SaveToastPayload,
+} from "./SaveStatusControls";
 
 const Workbook = dynamic(
   () => import("@fortune-sheet/react").then((m) => m.Workbook),
@@ -19,6 +26,7 @@ const Workbook = dynamic(
 
 interface SpreadsheetEditorProps {
   groupId: string;
+  userId?: string;
   page: PageDTO;
   pages?: PageDTO[];
   roles?: RoleDTO[];
@@ -27,6 +35,7 @@ interface SpreadsheetEditorProps {
   onUpdated: (page: PageDTO) => void;
   onTrashed: (pageId: string) => void;
   onOpenCreate?: () => void;
+  onOpenEditorSettings?: () => void;
 }
 
 interface FortuneCell {
@@ -115,6 +124,7 @@ function parseCSV(text: string): string[][] {
 
 export function SpreadsheetEditor({
   groupId,
+  userId,
   page,
   pages = [],
   roles = [],
@@ -123,11 +133,18 @@ export function SpreadsheetEditor({
   onUpdated,
   onTrashed,
   onOpenCreate,
+  onOpenEditorSettings,
 }: SpreadsheetEditorProps) {
+  const { settings: autoSaveSettings, updateSettings: updateAutoSaveSettings } = useAutoSavePreferences(userId);
   const workbookRef = useRef<WorkbookInstance | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadedPageIdRef = useRef<string>("");
+  const hydratedAtRef = useRef<number>(Date.now());
+  const editRevRef = useRef<number>(0);
+  const inFlightSaveRef = useRef<boolean>(false);
   const autoSaveRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const justSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingFlushRef = useRef<(() => void) | null>(null);
 
   const [title, setTitle] = useState(page.title);
@@ -135,9 +152,21 @@ export function SpreadsheetEditor({
   const [sheets, setSheets] = useState<FortuneSheet[]>(() => extractInitialSheets(page.content_json));
   const [saving, setSaving] = useState(false);
   const [dirty, setDirty] = useState(false);
+  const [editSeq, setEditSeq] = useState(0);
   const [savedAt, setSavedAt] = useState("");
+  const [lastSaveMode, setLastSaveMode] = useState<"manual" | "auto" | null>(null);
+  const [justSaved, setJustSaved] = useState(false);
+  const [saveToast, setSaveToast] = useState<SaveToastPayload | null>(null);
   const [error, setError] = useState("");
   const [sheetKey, setSheetKey] = useState(0);
+
+  const markSheetEdited = useCallback(() => {
+    if (!canEdit) return;
+    editRevRef.current += 1;
+    setEditSeq((n) => n + 1);
+    setDirty(true);
+    setJustSaved(false);
+  }, [canEdit]);
 
   useEffect(() => {
     if (loadedPageIdRef.current !== page.id) {
@@ -146,66 +175,104 @@ export function SpreadsheetEditor({
         pendingFlushRef.current = null;
       }
       loadedPageIdRef.current = page.id;
+      hydratedAtRef.current = Date.now();
+      editRevRef.current = 0;
+      setEditSeq(0);
       setTitle(page.title);
       setIcon(normalizePageIconKey(page.icon, "sheet"));
       setSheets(extractInitialSheets(page.content_json));
       setDirty(false);
+      setLastSaveMode(null);
+      setSavedAt("");
+      setJustSaved(false);
       setError("");
       setSheetKey((k) => k + 1);
     }
   }, [page.id, page.title, page.icon, page.content_json]);
 
-  const saveWorkbook = useCallback(async () => {
-    if (!canEdit) return;
-    setSaving(true);
-    setError("");
-    try {
-      const currentSheets = (workbookRef.current?.getAllSheets?.() || sheets) as unknown as FortuneSheet[];
-      const compact = currentSheets.map((sh) => {
-        if (Array.isArray(sh.data)) {
-          const celldata: FortuneCellData[] = [];
-          sh.data.forEach((row, rIdx) => {
-            if (!Array.isArray(row)) return;
-            row.forEach((cell, cIdx) => {
-              if (cell && ((cell.v !== undefined && cell.v !== null && cell.v !== "") || cell.f || cell.bg)) {
-                celldata.push({
-                  r: rIdx,
-                  c: cIdx,
-                  v: {
-                    v: cell.v ?? null,
-                    m: cell.m,
-                    f: cell.f,
-                    bl: cell.bl,
-                    it: cell.it,
-                    bg: cell.bg,
-                    fc: cell.fc,
-                    ct: cell.ct,
-                  },
-                });
-              }
-            });
-          });
-          const rest = { ...sh };
-          delete rest.data;
-          return { ...rest, celldata };
-        }
-        return sh;
-      });
+  const triggerSaveFeedback = useCallback(
+    (mode: "manual" | "auto", savedTitle: string, formattedTime: string) => {
+      if (mode === "manual") {
+        setJustSaved(true);
+        if (justSavedTimerRef.current) clearTimeout(justSavedTimerRef.current);
+        justSavedTimerRef.current = setTimeout(() => setJustSaved(false), 2200);
+      }
+      if (autoSaveSettings.showToastNotification) {
+        setSaveToast({ id: Date.now(), mode, title: savedTitle, time: formattedTime });
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setSaveToast(null), 2600);
+      }
+    },
+    [autoSaveSettings.showToastNotification]
+  );
 
-      const res = await api.updatePage(groupId, page.id, {
-        title: title.trim() || "Untitled Sheet",
-        icon: icon.trim() || "sheet",
-        content_json: { sheets: compact },
-      });
-      onUpdated(res.page);
-      setDirty(false);
-      setSavedAt(new Date().toLocaleTimeString());
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to save spreadsheet");
-    } finally {
-      setSaving(false);
-    }
-  }, [canEdit, sheets, groupId, page.id, title, icon, onUpdated]);
+  const saveWorkbook = useCallback(
+    async (trigger: "manual" | "auto" = "manual") => {
+      if (!canEdit || inFlightSaveRef.current) return;
+      inFlightSaveRef.current = true;
+      const revAtStart = editRevRef.current;
+      const targetTitle = title.trim() || "Untitled Sheet";
+      setSaving(true);
+      setError("");
+      try {
+        const currentSheets = (workbookRef.current?.getAllSheets?.() || sheets) as unknown as FortuneSheet[];
+        const compact = currentSheets.map((sh) => {
+          if (Array.isArray(sh.data)) {
+            const celldata: FortuneCellData[] = [];
+            sh.data.forEach((row, rIdx) => {
+              if (!Array.isArray(row)) return;
+              row.forEach((cell, cIdx) => {
+                if (cell && ((cell.v !== undefined && cell.v !== null && cell.v !== "") || cell.f || cell.bg)) {
+                  celldata.push({
+                    r: rIdx,
+                    c: cIdx,
+                    v: {
+                      v: cell.v ?? null,
+                      m: cell.m,
+                      f: cell.f,
+                      bl: cell.bl,
+                      it: cell.it,
+                      bg: cell.bg,
+                      fc: cell.fc,
+                      ct: cell.ct,
+                    },
+                  });
+                }
+              });
+            });
+            const rest = { ...sh };
+            delete rest.data;
+            return { ...rest, celldata };
+          }
+          return sh;
+        });
+
+        const res = await api.updatePage(groupId, page.id, {
+          title: targetTitle,
+          icon: icon.trim() || "sheet",
+          content_json: { sheets: compact },
+        });
+        onUpdated(res.page);
+        const formattedTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        setSavedAt(formattedTime);
+        setLastSaveMode(trigger);
+        triggerSaveFeedback(trigger, res.page.title || targetTitle, formattedTime);
+
+        if (editRevRef.current === revAtStart) {
+          setDirty(false);
+        } else {
+          setDirty(true);
+          setEditSeq((n) => n + 1);
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Failed to save spreadsheet");
+      } finally {
+        inFlightSaveRef.current = false;
+        setSaving(false);
+      }
+    },
+    [canEdit, sheets, groupId, page.id, title, icon, onUpdated, triggerSaveFeedback]
+  );
 
   useEffect(() => {
     if (!dirty || !canEdit) {
@@ -216,23 +283,39 @@ export function SpreadsheetEditor({
     const targetId = page.id;
     const snapTitle = title.trim() || "Untitled Sheet";
     const snapIcon = icon.trim() || "sheet";
-    pendingFlushRef.current = () => {
-      api.updatePage(groupId, targetId, {
-        title: snapTitle,
-        icon: snapIcon,
-        content_json: { sheets: snapshot },
-      }).catch(() => {});
-    };
+    pendingFlushRef.current = autoSaveSettings.enabled
+      ? () => {
+          api.updatePage(groupId, targetId, {
+            title: snapTitle,
+            icon: snapIcon,
+            content_json: { sheets: snapshot },
+          }).catch(() => {});
+        }
+      : null;
 
     if (autoSaveRef.current) clearTimeout(autoSaveRef.current);
+    if (!autoSaveSettings.enabled) {
+      return;
+    }
+    const delayMs = Math.max(500, Math.round(autoSaveSettings.delaySeconds * 1000));
     autoSaveRef.current = setTimeout(() => {
       pendingFlushRef.current = null;
-      saveWorkbook();
-    }, 2500);
+      void saveWorkbook("auto");
+    }, delayMs);
     return () => {
       if (autoSaveRef.current) clearTimeout(autoSaveRef.current);
     };
-  }, [dirty, canEdit, saveWorkbook, groupId, page.id, title, icon, sheets]);
+  }, [dirty, editSeq, canEdit, saveWorkbook, groupId, page.id, title, icon, sheets, autoSaveSettings.enabled, autoSaveSettings.delaySeconds]);
+
+  useEffect(() => {
+    if (!dirty || !canEdit || autoSaveSettings.enabled) return;
+    function onBeforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = "";
+    }
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty, canEdit, autoSaveSettings.enabled]);
 
   useEffect(() => {
     return () => {
@@ -240,6 +323,8 @@ export function SpreadsheetEditor({
         pendingFlushRef.current();
         pendingFlushRef.current = null;
       }
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (justSavedTimerRef.current) clearTimeout(justSavedTimerRef.current);
     };
   }, []);
 
@@ -247,7 +332,7 @@ export function SpreadsheetEditor({
     function onKey(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        saveWorkbook();
+        void saveWorkbook("manual");
       }
     }
     window.addEventListener("keydown", onKey);
@@ -375,9 +460,10 @@ export function SpreadsheetEditor({
       }
 
       if (importedSheets.length > 0) {
+        hydratedAtRef.current = Date.now();
         setSheets(importedSheets);
         setSheetKey((k) => k + 1);
-        setDirty(true);
+        markSheetEdited();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not parse .xlsx / .csv file");
@@ -421,7 +507,7 @@ export function SpreadsheetEditor({
             disabled={!canEdit}
             onChange={(e) => {
               setTitle(e.target.value);
-              setDirty(true);
+              markSheetEdited();
             }}
             className="flex-1 text-xl font-bold tracking-tight bg-transparent text-white focus:outline-none truncate"
           />
@@ -430,9 +516,19 @@ export function SpreadsheetEditor({
           </span>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {dirty && !saving && <span className="text-[13px] text-amber-400 font-medium">Unsaved...</span>}
-          {!dirty && savedAt && <span className="text-[13px] text-zinc-400">Saved {savedAt}</span>}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <TopSaveStatusPill
+            userId={userId}
+            canEdit={canEdit}
+            saving={saving}
+            dirty={dirty}
+            lastSaveMode={lastSaveMode}
+            savedAt={savedAt}
+            error={error}
+            settings={autoSaveSettings}
+            onUpdateSettings={updateAutoSaveSettings}
+            onOpenFullSettings={onOpenEditorSettings}
+          />
           {canEdit && (
             <>
               <input ref={fileInputRef} type="file" accept=".xlsx,.csv" onChange={handleImportFile} className="hidden" />
@@ -463,13 +559,12 @@ export function SpreadsheetEditor({
           )}
           {canEdit && (
             <>
-              <button
-                onClick={saveWorkbook}
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition"
-              >
-                <Save className="w-4 h-4" /> {saving ? "Saving..." : "Save"}
-              </button>
+              <ManualSaveButton
+                saving={saving}
+                dirty={dirty}
+                justSaved={justSaved}
+                onSave={() => void saveWorkbook("manual")}
+              />
               <button
                 onClick={moveToTrash}
                 aria-label="Move to 30-day Trash"
@@ -500,13 +595,16 @@ export function SpreadsheetEditor({
         </div>
       )}
 
-      <div className="w-full bg-white text-zinc-900 relative" style={{ height: "calc(100vh - 64px)" }}>
+      <div className="w-full flex-1 min-h-[480px] bg-white text-zinc-900 relative">
         <Workbook
           key={`${page.id}-${sheetKey}`}
           ref={workbookRef}
           data={sheets as unknown as React.ComponentProps<typeof Workbook>["data"]}
           onOp={() => {
-            if (canEdit) setDirty(true);
+            if (!canEdit) return;
+            // Ignore initial hydration frame ops for 350ms so opening never falsely marks Unsaved
+            if (Date.now() - hydratedAtRef.current < 350) return;
+            markSheetEdited();
           }}
           allowEdit={canEdit}
           showToolbar={canEdit}
@@ -514,6 +612,8 @@ export function SpreadsheetEditor({
           showSheetTabs={true}
         />
       </div>
+
+      <SaveNotificationToast toast={saveToast} onDismiss={() => setSaveToast(null)} />
     </div>
   );
 }
