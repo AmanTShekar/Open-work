@@ -1,9 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildPageSnapshotKey,
+  compactSpreadsheetSheets,
   DEFAULT_AUTO_SAVE_SETTINGS,
   normalizeAutoSaveSettings,
   resolveSaveIndicator,
+  stableJsonStringify,
 } from "./autoSaveSettings.ts";
 
 test("normalizeAutoSaveSettings clamps invalid delays and preserves booleans", () => {
@@ -72,4 +75,34 @@ test("resolveSaveIndicator distinguishes yellow unsaved, green saved, blue savin
     error: "Network error",
   });
   assert.equal(errored.tone, "red");
+});
+
+test("buildPageSnapshotKey and compactSpreadsheetSheets ignore key order and transient grid UI state", () => {
+  const k1 = buildPageSnapshotKey({
+    title: "Roadmap",
+    icon: "doc",
+    contentJson: { type: "doc", attrs: { b: 2, a: 1 } },
+  });
+  const k2 = buildPageSnapshotKey({
+    title: "  Roadmap ",
+    icon: "doc",
+    contentJson: { attrs: { a: 1, b: 2 }, type: "doc" },
+  });
+  assert.equal(k1, k2);
+  assert.equal(stableJsonStringify({ z: 1, a: 2 }), stableJsonStringify({ a: 2, z: 1 }));
+
+  const rawBefore = [{ name: "Sheet1", celldata: [{ r: 0, c: 0, v: { v: "OK", m: "OK" } }] }];
+  const rawAfterSelectAndScroll = [
+    {
+      name: "Sheet1",
+      scrollLeft: 120,
+      scrollTop: 40,
+      luckysheet_select_save: [{ row: [0, 0], column: [0, 0] }],
+      data: [[{ v: "OK", m: "OK", bl: 0, it: 0 }]],
+    },
+  ];
+  assert.deepEqual(
+    compactSpreadsheetSheets(rawBefore),
+    compactSpreadsheetSheets(rawAfterSelectAndScroll)
+  );
 });

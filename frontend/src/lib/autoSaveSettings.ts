@@ -120,7 +120,7 @@ export function resolveSaveIndicator(params: {
   if (params.error) {
     return {
       tone: "red",
-      dotClass: "bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.8)]",
+      dotClass: "bg-red-400",
       badgeClass: "border-red-500/45 bg-red-500/12 text-red-200",
       label: "Unsaved · Retry Save",
       detail: params.error,
@@ -130,7 +130,7 @@ export function resolveSaveIndicator(params: {
   if (params.saving) {
     return {
       tone: "blue",
-      dotClass: "bg-sky-400 animate-pulse shadow-[0_0_8px_rgba(56,189,248,0.8)]",
+      dotClass: "bg-sky-400",
       badgeClass: "border-sky-500/40 bg-sky-500/12 text-sky-200",
       label: "Saving changes...",
       detail: "Syncing with workspace",
@@ -141,7 +141,7 @@ export function resolveSaveIndicator(params: {
     const shortcut = getSaveShortcutLabel();
     return {
       tone: "yellow",
-      dotClass: "bg-amber-400 animate-pulse shadow-[0_0_8px_rgba(251,191,36,0.85)]",
+      dotClass: "bg-amber-400",
       badgeClass: "border-amber-500/45 bg-amber-500/12 text-amber-200",
       label: params.autoSaveEnabled
         ? `Unsaved · Auto-save (${params.delaySeconds}s)`
@@ -162,11 +162,125 @@ export function resolveSaveIndicator(params: {
 
   return {
     tone: "green",
-    dotClass: "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]",
+    dotClass: "bg-emerald-400",
     badgeClass: "border-emerald-500/35 bg-emerald-500/10 text-emerald-200",
     label: modeLabel,
     detail: params.autoSaveEnabled
       ? `Auto-save ON (${params.delaySeconds}s)`
       : "Auto-save OFF (Manual save)",
   };
+}
+
+/** Deterministic key-sorted JSON stringify so equivalent objects compare identically. */
+export function stableJsonStringify(value: unknown): string {
+  if (value === null || value === undefined) return "null";
+  if (typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableJsonStringify(item)).join(",")}]`;
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj)
+    .filter((k) => obj[k] !== undefined)
+    .sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJsonStringify(obj[k])}`).join(",")}}`;
+}
+
+interface RawCellVal {
+  v?: unknown;
+  m?: unknown;
+  f?: unknown;
+  bl?: unknown;
+  it?: unknown;
+  bg?: unknown;
+  fc?: unknown;
+  ct?: unknown;
+}
+
+interface RawSheetLike {
+  name?: string;
+  celldata?: { r: number; c: number; v: RawCellVal }[];
+  data?: (RawCellVal | null)[][];
+  config?: Record<string, unknown>;
+}
+
+function normalizeCellValue(raw: RawCellVal): Record<string, unknown> | null {
+  const hasVal = raw.v !== undefined && raw.v !== null && raw.v !== "";
+  const hasFormula = typeof raw.f === "string" && raw.f !== "";
+  const hasBg = typeof raw.bg === "string" && raw.bg !== "";
+  const hasFc = typeof raw.fc === "string" && raw.fc !== "";
+  const hasBold = Number(raw.bl) === 1;
+  const hasItalic = Number(raw.it) === 1;
+  if (!hasVal && !hasFormula && !hasBg && !hasFc && !hasBold && !hasItalic) {
+    return null;
+  }
+  const out: Record<string, unknown> = {
+    v: raw.v ?? null,
+  };
+  if (typeof raw.m === "string" && raw.m !== "") out.m = raw.m;
+  if (hasFormula) out.f = raw.f;
+  if (hasBold) out.bl = 1;
+  if (hasItalic) out.it = 1;
+  if (hasBg) out.bg = raw.bg;
+  if (hasFc) out.fc = raw.fc;
+  if (raw.ct && typeof raw.ct === "object") out.ct = raw.ct;
+  return out;
+}
+
+/**
+ * Strips volatile runtime FortuneSheet UI/cache fields (selection, scroll, pixel layout, 2D data)
+ * into clean deterministic `{ name, celldata, config? }` persistence sheets.
+ */
+export function compactSpreadsheetSheets(sheetsList: unknown[]): Record<string, unknown>[] {
+  if (!Array.isArray(sheetsList) || sheetsList.length === 0) {
+    return [{ name: "Sheet1", celldata: [] }];
+  }
+  return sheetsList.map((raw, idx) => {
+    const sh = (raw || {}) as RawSheetLike;
+    const celldata: { r: number; c: number; v: Record<string, unknown> }[] = [];
+
+    if (Array.isArray(sh.data)) {
+      sh.data.forEach((row, rIdx) => {
+        if (!Array.isArray(row)) return;
+        row.forEach((cell, cIdx) => {
+          if (!cell) return;
+          const norm = normalizeCellValue(cell);
+          if (norm) celldata.push({ r: rIdx, c: cIdx, v: norm });
+        });
+      });
+    } else if (Array.isArray(sh.celldata)) {
+      for (const entry of sh.celldata) {
+        if (!entry || !entry.v) continue;
+        const norm = normalizeCellValue(entry.v);
+        if (norm) celldata.push({ r: entry.r, c: entry.c, v: norm });
+      }
+    }
+
+    celldata.sort((a, b) => (a.r !== b.r ? a.r - b.r : a.c - b.c));
+
+    const out: Record<string, unknown> = {
+      name: typeof sh.name === "string" && sh.name.trim() ? sh.name : `Sheet${idx + 1}`,
+      celldata,
+    };
+    if (sh.config && typeof sh.config === "object" && Object.keys(sh.config).length > 0) {
+      out.config = sh.config;
+    }
+    return out;
+  });
+}
+
+/** Builds a canonical fingerprint string so no-op editor updates never trigger auto-save. */
+export function buildPageSnapshotKey(params: {
+  title: string;
+  icon: string;
+  contentJson: unknown;
+  fallbackTitle?: string;
+  fallbackIcon?: string;
+}): string {
+  const cleanTitle = params.title.trim() || params.fallbackTitle || "Untitled";
+  const cleanIcon = params.icon.trim() || params.fallbackIcon || "doc";
+  return stableJsonStringify({
+    title: cleanTitle,
+    icon: cleanIcon,
+    content_json: params.contentJson ?? {},
+  });
 }

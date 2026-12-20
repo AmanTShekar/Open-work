@@ -187,7 +187,7 @@ export function TopSaveStatusPill({
           )}
 
           <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
-            <span className="text-[11.5px] text-zinc-200">Save notifications</span>
+            <span className="text-[11.5px] text-zinc-200">Manual save toast</span>
             <button
               type="button"
               role="switch"
@@ -255,7 +255,7 @@ export function ManualSaveButton({
     >
       {saving ? (
         <>
-          <Save className="w-4 h-4 animate-pulse" />
+          <Save className="w-4 h-4" />
           <span>Saving...</span>
         </>
       ) : dirty ? (
@@ -373,9 +373,9 @@ export function AutoSavePreferencesPanel({ userId }: { userId?: string }) {
           <div className="flex items-start gap-2.5">
             <Bell className="w-4 h-4 text-emerald-400 mt-0.5 shrink-0" />
             <div>
-              <p className="text-sm font-medium text-zinc-100">Save Confirmation Notifications</p>
+              <p className="text-sm font-medium text-zinc-100">Manual Save Confirmation Toast</p>
               <p className="text-xs text-zinc-400">
-                Show a clean confirmation toast whenever auto-save or manual save completes.
+                Show a brief confirmation toast when you press Save or shortcut (auto-save stays silent).
               </p>
             </div>
           </div>
