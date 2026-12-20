@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Bell,
   Calendar,
@@ -64,28 +65,75 @@ const PRESET_OPTIONS: { key: DeadlinePresetKey; label: string }[] = [
   { key: "next_week", label: "Next Mon" },
 ];
 
-function useClickOutside(
-  ref: React.RefObject<HTMLElement | null>,
+/**
+ * Anchors a portaled dropdown to its trigger button using viewport-safe fixed coordinates
+ * so parent containers with overflow-x-auto or backdrop-blur never clip the menu inside.
+ */
+function useFloatingPopover(
+  triggerRef: React.RefObject<HTMLElement | null>,
+  popoverRef: React.RefObject<HTMLElement | null>,
   open: boolean,
+  widthPx: number,
+  estimatedHeightPx: number,
   onClose: () => void
-) {
+): { top: number; left: number } | null {
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
   useEffect(() => {
     if (!open) return;
+
+    function updatePosition() {
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const pad = 8;
+      const gap = 6;
+      const maxLeft = Math.max(pad, window.innerWidth - widthPx - pad);
+      const left = Math.min(Math.max(pad, rect.left), maxLeft);
+      const actualHeight = popoverRef.current?.offsetHeight || estimatedHeightPx;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openAbove = spaceBelow < actualHeight + gap + pad && rect.top > actualHeight + gap + pad;
+      const rawTop = openAbove ? rect.top - actualHeight - gap : rect.bottom + gap;
+      const top = Math.min(
+        Math.max(pad, rawTop),
+        Math.max(pad, window.innerHeight - actualHeight - pad)
+      );
+      setCoords({ top, left });
+    }
+
+    const raf = window.requestAnimationFrame(updatePosition);
+    const rafRefine = window.requestAnimationFrame(() => window.requestAnimationFrame(updatePosition));
+
     function onPointerDown(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
+      const target = e.target as Node;
+      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) {
+        return;
       }
+      onCloseRef.current();
     }
     function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     }
+
     window.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
     return () => {
+      window.cancelAnimationFrame(raf);
+      window.cancelAnimationFrame(rafRefine);
       window.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
     };
-  }, [ref, open, onClose]);
+  }, [triggerRef, popoverRef, open, widthPx, estimatedHeightPx]);
+
+  return open ? coords : null;
 }
 
 export function InlineAssigneePicker({
@@ -105,9 +153,17 @@ export function InlineAssigneePicker({
   const [draft, setDraft] = useState<string[]>(assigneeIds);
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
-  useClickOutside(rootRef, open, () => setOpen(false));
+  const coords = useFloatingPopover(
+    triggerRef,
+    popoverRef,
+    open && !disabled,
+    240,
+    users.length > 5 ? 270 : 210,
+    () => setOpen(false)
+  );
 
   useEffect(() => {
     if (open) {
@@ -144,10 +200,12 @@ export function InlineAssigneePicker({
   }
 
   return (
-    <div ref={rootRef} className="relative inline-block">
+    <div className="relative inline-block">
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition ${
           assignedUsers.length > 0
@@ -174,69 +232,75 @@ export function InlineAssigneePicker({
         )}
       </button>
 
-      {open && !disabled && (
-        <div className="absolute left-0 top-full mt-1.5 z-40 w-60 rounded-xl border border-zinc-700 bg-[#111116] p-2 shadow-2xl space-y-1.5">
-          <div className="flex items-center justify-between px-1.5 pt-0.5">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Assign People
-            </span>
-            {draft.length > 0 && (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={async () => {
-                  setDraft([]);
-                  setSaving(true);
-                  try {
-                    await onSave([]);
-                  } finally {
-                    setSaving(false);
-                  }
-                }}
-                className="text-[11px] text-zinc-400 hover:text-white"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-          {users.length > 5 && (
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Find person..."
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
-            />
-          )}
-          <div className="max-h-48 overflow-y-auto space-y-0.5">
-            {filteredUsers.map((u) => {
-              const checked = draft.includes(u.id);
-              return (
+      {open && !disabled && coords && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{ top: coords.top, left: coords.left }}
+            className="fixed z-[90] w-60 max-w-[calc(100vw-16px)] rounded-xl border border-zinc-700 bg-[#111116] p-2 shadow-2xl space-y-1.5"
+          >
+            <div className="flex items-center justify-between px-1.5 pt-0.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Assign People
+              </span>
+              {draft.length > 0 && (
                 <button
-                  key={u.id}
                   type="button"
                   disabled={saving}
-                  onClick={() => void toggleUser(u.id)}
-                  className={`w-full flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition ${
-                    checked
-                      ? "bg-white/10 text-white font-medium"
-                      : "text-zinc-300 hover:bg-zinc-800/80 hover:text-white"
-                  }`}
+                  onClick={async () => {
+                    setDraft([]);
+                    setSaving(true);
+                    try {
+                      await onSave([]);
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                  className="text-[11px] text-zinc-400 hover:text-white"
                 >
-                  <span className="truncate">
-                    {u.display_name}{" "}
-                    <span className="text-zinc-400 font-mono text-[11px]">@{u.username}</span>
-                  </span>
-                  {checked && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                  Clear
                 </button>
-              );
-            })}
-            {filteredUsers.length === 0 && (
-              <p className="px-2 py-2 text-xs text-zinc-500 text-center">No matching people</p>
+              )}
+            </div>
+            {users.length > 5 && (
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Find person..."
+                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-white placeholder:text-zinc-500 focus:border-zinc-600 focus:outline-none"
+              />
             )}
-          </div>
-        </div>
-      )}
+            <div className="max-h-48 overflow-y-auto space-y-0.5">
+              {filteredUsers.map((u) => {
+                const checked = draft.includes(u.id);
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void toggleUser(u.id)}
+                    className={`w-full flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition ${
+                      checked
+                        ? "bg-white/10 text-white font-medium"
+                        : "text-zinc-300 hover:bg-zinc-800/80 hover:text-white"
+                    }`}
+                  >
+                    <span className="truncate">
+                      {u.display_name}{" "}
+                      <span className="text-zinc-400 font-mono text-[11px]">@{u.username}</span>
+                    </span>
+                    {checked && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+                  </button>
+                );
+              })}
+              {filteredUsers.length === 0 && (
+                <p className="px-2 py-2 text-xs text-zinc-500 text-center">No matching people</p>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
@@ -255,9 +319,17 @@ export function InlineDeadlinePicker({
   const [open, setOpen] = useState(false);
   const [customVal, setCustomVal] = useState(() => toLocalDateTimeInput(dueAt));
   const [saving, setSaving] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
-  useClickOutside(rootRef, open, () => setOpen(false));
+  const coords = useFloatingPopover(
+    triggerRef,
+    popoverRef,
+    open && !disabled,
+    256,
+    210,
+    () => setOpen(false)
+  );
 
   useEffect(() => {
     if (open) {
@@ -279,10 +351,12 @@ export function InlineDeadlinePicker({
   }
 
   return (
-    <div ref={rootRef} className="relative inline-block">
+    <div className="relative inline-block">
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium whitespace-nowrap transition disabled:opacity-60 ${
           DEADLINE_TONE_CLASS[meta.tone]
@@ -293,62 +367,68 @@ export function InlineDeadlinePicker({
         <span>{meta.shortLabel}</span>
       </button>
 
-      {open && !disabled && (
-        <div className="absolute right-0 sm:left-0 top-full mt-1.5 z-40 w-64 rounded-xl border border-zinc-700 bg-[#111116] p-2.5 shadow-2xl space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-              Deadline
-            </span>
-            {dueAt && (
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void applyIso(null)}
-                className="text-[11px] text-red-300 hover:text-red-200"
-              >
-                Clear date
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-1.5">
-            {PRESET_OPTIONS.map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                disabled={saving}
-                onClick={() => void applyIso(getDeadlinePresetIso(opt.key))}
-                className="rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white text-left transition"
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="space-y-1.5 pt-1 border-t border-zinc-800/80">
-            <label className="block text-[11px] text-zinc-400">Custom date &amp; time</label>
-            <div className="flex items-center gap-1.5">
-              <input
-                type="datetime-local"
-                value={customVal}
-                onChange={(e) => setCustomVal(e.target.value)}
-                className="flex-1 min-w-0 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-white focus:border-zinc-500 focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={saving || !customVal}
-                onClick={() => {
-                  if (!customVal) return;
-                  void applyIso(new Date(customVal).toISOString());
-                }}
-                className="rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-40 px-2.5 py-1 text-xs font-semibold text-zinc-950 transition"
-              >
-                Set
-              </button>
+      {open && !disabled && coords && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{ top: coords.top, left: coords.left }}
+            className="fixed z-[90] w-64 max-w-[calc(100vw-16px)] rounded-xl border border-zinc-700 bg-[#111116] p-2.5 shadow-2xl space-y-2.5"
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Deadline
+              </span>
+              {dueAt && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void applyIso(null)}
+                  className="text-[11px] text-red-300 hover:text-red-200"
+                >
+                  Clear date
+                </button>
+              )}
             </div>
-          </div>
-        </div>
-      )}
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {PRESET_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void applyIso(getDeadlinePresetIso(opt.key))}
+                  className="rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1.5 text-xs text-zinc-200 hover:text-white text-left transition"
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-1.5 pt-1 border-t border-zinc-800/80">
+              <label className="block text-[11px] text-zinc-400">Custom date &amp; time</label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="datetime-local"
+                  value={customVal}
+                  onChange={(e) => setCustomVal(e.target.value)}
+                  className="flex-1 min-w-0 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-xs text-white focus:border-zinc-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={saving || !customVal}
+                  onClick={() => {
+                    if (!customVal) return;
+                    void applyIso(new Date(customVal).toISOString());
+                  }}
+                  className="rounded-lg bg-white hover:bg-zinc-200 disabled:opacity-40 px-2.5 py-1 text-xs font-semibold text-zinc-950 transition"
+                >
+                  Set
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
@@ -789,7 +869,7 @@ export function NotionTaskDatabaseView({
                       </button>
                     </td>
                     <td className="px-3 py-3 max-w-md">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         <button
                           type="button"
                           onClick={() => onOpenIssue(t.id)}
