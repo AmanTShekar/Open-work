@@ -6,7 +6,6 @@ import {
   Bell,
   Check,
   CheckCheck,
-  CheckSquare,
   ChevronDown,
   ChevronRight,
   FileSpreadsheet,
@@ -14,6 +13,8 @@ import {
   Film,
   GitBranch,
   Globe,
+  Kanban,
+  ListTodo,
   Lock,
   LogOut,
   Menu,
@@ -107,7 +108,7 @@ interface WorkspaceShellProps {
   onLogout: () => void;
 }
 
-type MainTab = "chat" | "dm" | "doc" | "tasks" | "media" | "git" | "automations" | "roles" | "trash" | "admin";
+type MainTab = "chat" | "dm" | "doc" | "tasks" | "jira" | "media" | "git" | "automations" | "roles" | "trash" | "admin";
 
 function readCachedLocalState(userId: string): Partial<UserWorkspaceStateDTO> | null {
   if (typeof window === "undefined") return null;
@@ -154,7 +155,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     const cached = readCachedLocalState(initialUser.id);
     if (cached?.startup_mode === "public_chat") return "chat";
     const t = cached?.last_tab as MainTab | undefined;
-    const valid: MainTab[] = ["chat", "dm", "doc", "tasks", "media", "git", "automations", "roles", "trash", "admin"];
+    const valid: MainTab[] = ["chat", "dm", "doc", "tasks", "jira", "media", "git", "automations", "roles", "trash", "admin"];
     return t && valid.includes(t) ? t : "chat";
   });
   const [selectedChatChannelId, setSelectedChatChannelId] = useState<string>(() => {
@@ -313,7 +314,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
             : wgRes.work_groups[0]?.id || "";
         setActiveGroupId(validGroup);
 
-        const validTabs: MainTab[] = ["chat", "dm", "doc", "tasks", "media", "git", "automations", "roles", "trash", "admin"];
+        const validTabs: MainTab[] = ["chat", "dm", "doc", "tasks", "jira", "media", "git", "automations", "roles", "trash", "admin"];
         const resolvedTab: MainTab =
           mode === "public_chat"
             ? "chat"
@@ -1051,8 +1052,14 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       if (hit.work_group_id && hit.work_group_id !== activeGroupId) {
         setActiveGroupId(hit.work_group_id);
       }
+      const matched = tasks.find((t) => t.id === hit.id);
+      const isJiraHeavy =
+        matched &&
+        (Boolean(matched.sprint_id) ||
+          Boolean(matched.external_jira_key) ||
+          matched.issue_type !== "task");
       setTaskFocusRequest({ issueId: hit.id, seq: Date.now() });
-      setTab("tasks");
+      setTab(isJiraHeavy ? "jira" : "tasks");
       return;
     }
     if (hit.work_group_id && hit.work_group_id !== activeGroupId) {
@@ -1138,7 +1145,8 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     chat: activeGroup?.name || "Group Chat",
     dm: "Direct Messages",
     doc: activePage?.title || "Docs & Sheets",
-    tasks: "Issues & Sprints",
+    tasks: "Notion Tasks & Deadlines",
+    jira: "Jira Board & Sprints",
     media: "Media & Files",
     git: "Git Code Hub",
     automations: "Automations",
@@ -1365,12 +1373,23 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     type="button"
                     onClick={() => setTab("tasks")}
                     aria-current={tab === "tasks" ? "page" : undefined}
-                    title={`Issues & Jira Board (${tasks.length})`}
-                    aria-label="Issues & Jira Board"
+                    title={`Notion Tasks & Deadlines (${tasks.filter((t) => t.status !== "done").length})`}
+                    aria-label="Notion Tasks & Deadlines"
                     style={navHighlightStyle(tab === "tasks")}
                     className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                   >
-                    <CheckSquare className="w-5 h-5 text-emerald-400" />
+                    <ListTodo className="w-5 h-5 text-emerald-400" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTab("jira")}
+                    aria-current={tab === "jira" ? "page" : undefined}
+                    title="Jira Board & Sprints"
+                    aria-label="Jira Board & Sprints"
+                    style={navHighlightStyle(tab === "jira")}
+                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                  >
+                    <Kanban className="w-5 h-5 text-sky-400" />
                   </button>
                   {(canViewAssets || canAttachFiles || canEditAssets) && (
                     <button
@@ -1754,8 +1773,21 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                       style={navHighlightStyle(tab === "tasks")}
                       className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                     >
-                      <CheckSquare className="w-4 h-4 text-emerald-400" /> Tasks &amp; Deadlines
-                      <span className="ml-auto text-xs font-mono text-zinc-300">{tasks.length}</span>
+                      <ListTodo className="w-4 h-4 text-emerald-400" /> Notion Tasks &amp; Deadlines
+                      <span className="ml-auto text-xs font-mono text-zinc-300">
+                        {tasks.filter((t) => t.status !== "done").length}
+                      </span>
+                    </button>
+                    <button
+                      onClick={() => {
+                        setTab("jira");
+                        setMobileMenuOpen(false);
+                      }}
+                      aria-current={tab === "jira" ? "page" : undefined}
+                      style={navHighlightStyle(tab === "jira")}
+                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <Kanban className="w-4 h-4 text-sky-400" /> Jira Board &amp; Sprints
                     </button>
                     {(canViewAssets || canAttachFiles || canEditAssets) && (
                       <button
@@ -2552,14 +2584,16 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               )
             )}
 
-            {tab === "tasks" && activeGroup && (
+            {(tab === "tasks" || tab === "jira") && activeGroup && (
               <TaskHub
                 groupId={activeGroup.id}
+                mode={tab === "jira" ? "jira" : "notion"}
                 tasks={tasks}
                 users={allUsers}
                 canManage={canManageTasks}
                 focusIssueRequest={taskFocusRequest}
                 onTasksChanged={() => api.listTasks(activeGroup.id).then((r) => setTasks(r.tasks))}
+                onSwitchMode={(nextMode) => setTab(nextMode === "jira" ? "jira" : "tasks")}
                 onOpenTaskMedia={(taskId) => {
                   setMediaTaskFilter(taskId);
                   setTab("media");

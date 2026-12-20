@@ -9,6 +9,9 @@ func TestUserStateCacheAndNormalization(t *testing.T) {
 	if got := normalizeWorkspaceTab("doc"); got != "doc" {
 		t.Fatalf("expected doc, got %s", got)
 	}
+	if got := normalizeWorkspaceTab("jira"); got != "jira" {
+		t.Fatalf("expected jira, got %s", got)
+	}
 	if got := normalizeWorkspaceTab("DM"); got != "dm" {
 		t.Fatalf("expected dm, got %s", got)
 	}

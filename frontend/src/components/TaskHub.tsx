@@ -65,11 +65,13 @@ import {
 
 interface TaskHubProps {
   groupId: string;
+  mode?: "notion" | "jira";
   tasks: TaskDTO[];
   users: UserSummary[];
   canManage: boolean;
   focusIssueRequest?: { issueId: string; seq: number } | null;
   onTasksChanged: () => void;
+  onSwitchMode?: (mode: "notion" | "jira") => void;
   onOpenTaskMedia?: (taskId: string) => void;
 }
 
@@ -90,14 +92,28 @@ const PRIORITY_BADGE: Record<TaskPriority, string> = {
 
 export function TaskHub({
   groupId,
+  mode = "notion",
   tasks,
   users,
   canManage,
   focusIssueRequest = null,
   onTasksChanged,
+  onSwitchMode,
   onOpenTaskMedia,
 }: TaskHubProps) {
-  const [view, setView] = useState<"notion" | "kanban" | "backlog" | "list" | "deadlines">("kanban");
+  const [notionView, setNotionView] = useState<"notion" | "deadlines">("notion");
+  const [jiraView, setJiraView] = useState<"kanban" | "backlog" | "list">("kanban");
+  const view = mode === "jira" ? jiraView : notionView;
+
+  function setView(next: "notion" | "deadlines" | "kanban" | "backlog" | "list") {
+    if (next === "notion" || next === "deadlines") {
+      setNotionView(next);
+      if (mode !== "notion") onSwitchMode?.("notion");
+    } else {
+      setJiraView(next);
+      if (mode !== "jira") onSwitchMode?.("jira");
+    }
+  }
   const [sprints, setSprints] = useState<SprintDTO[]>([]);
   const [filters, setFilters] = useState<JiraFilterState>(DEFAULT_JIRA_FILTERS);
   const [boardShowAll, setBoardShowAll] = useState(false);
@@ -891,78 +907,103 @@ export function TaskHub({
         </div>
       )}
 
-      {/* Clean Header: Brand Title + Primary Workspace Actions */}
+      {/* Header: cleanly tailored to Notion Tasks vs Jira Sprints & Board */}
       <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-zinc-800/85">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-            Tasks, Issues &amp; Deadlines
+            {mode === "jira" ? "Jira Board & Sprints" : "Notion Tasks & Deadlines"}
           </h1>
           <p className="text-sm text-zinc-300 max-w-2xl leading-relaxed">
-            Assign Notion-style tasks &amp; deadlines, plan Jira sprints, or schedule on the team calendar in one workspace.
+            {mode === "jira"
+              ? "Plan sprints, link Epics & subtasks, drag issues across columns, and sync with Jira Cloud or CSV."
+              : "Assign Notion-style tasks, manage due dates inline, and organize team deadlines on the calendar."}
           </p>
         </div>
 
-        {canManage && (
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {onSwitchMode && (
             <button
               type="button"
-              onClick={() => setShowJiraSync(true)}
-              className={`min-h-[40px] inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
-                jiraConn?.connected
-                  ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20"
-                  : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-100"
-              }`}
-            >
-              <RefreshCw
-                className={`w-4 h-4 ${jiraConn?.connected ? "text-emerald-400" : "text-sky-400"}`}
-              />
-              <span>
-                {jiraConn?.connected && jiraConn.project_key
-                  ? `Jira Sync (${jiraConn.project_key})`
-                  : "Jira Sync"}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCsvImport(true)}
+              onClick={() => onSwitchMode(mode === "jira" ? "notion" : "jira")}
               className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-[13px] font-medium text-zinc-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
             >
-              <FileSpreadsheet className="w-4 h-4 text-sky-400" />
-              <span>Import Jira CSV</span>
+              {mode === "jira" ? (
+                <>
+                  <ListTodo className="w-4 h-4 text-emerald-400" />
+                  <span>Notion Tasks</span>
+                </>
+              ) : (
+                <>
+                  <Kanban className="w-4 h-4 text-sky-400" />
+                  <span>Jira Board &amp; Sprints</span>
+                </>
+              )}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setCreating((v) => {
-                  const next = !v;
-                  if (next) {
-                    setSprintId(view === "kanban" && activeSprint && !boardShowAll ? activeSprint.id : "");
-                  }
-                  return next;
-                });
-              }}
-              aria-expanded={creating}
-              className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-white hover:bg-zinc-200 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            >
-              <Plus className="w-4 h-4" />
-              <span>{creating ? "Close Form" : "Create Issue"}</span>
-            </button>
-          </div>
-        )}
+          )}
+          {mode === "jira" && canManage && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowJiraSync(true)}
+                className={`min-h-[40px] inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-[13px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                  jiraConn?.connected
+                    ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-200 hover:bg-emerald-500/20"
+                    : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-100"
+                }`}
+              >
+                <RefreshCw
+                  className={`w-4 h-4 ${jiraConn?.connected ? "text-emerald-400" : "text-sky-400"}`}
+                />
+                <span>
+                  {jiraConn?.connected && jiraConn.project_key
+                    ? `Jira Sync (${jiraConn.project_key})`
+                    : "Jira Sync"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCsvImport(true)}
+                className="min-h-[40px] inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-[13px] font-medium text-zinc-100 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-sky-400" />
+                <span>Import Jira CSV</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCreating((v) => {
+                    const next = !v;
+                    if (next) {
+                      setSprintId(view === "kanban" && activeSprint && !boardShowAll ? activeSprint.id : "");
+                    }
+                    return next;
+                  });
+                }}
+                aria-expanded={creating}
+                className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-white hover:bg-zinc-200 px-4 py-2 text-[13px] font-semibold text-zinc-950 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{creating ? "Close Form" : "Create Issue"}</span>
+              </button>
+            </>
+          )}
+        </div>
       </header>
 
       {/* Unified View Switcher + Quick Access Filters */}
       <div className="rounded-2xl border border-zinc-800/85 bg-[#0d0d11] p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="tablist" aria-label="Issue views" className="inline-flex flex-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-[13px] gap-1">
-            {(
-              [
-                ["notion", "Notion Tasks", ListTodo, filteredIssues.length],
-                ["kanban", "Board", Kanban, boardIssues.length],
-                ["backlog", "Backlog", Layers, filteredIssues.filter((t) => !t.sprint_id).length],
-                ["list", "List", ListIcon, filteredIssues.length],
-                ["deadlines", "Deadlines & Cal", Calendar, dueCount],
-              ] as const
+          <div role="tablist" aria-label={mode === "jira" ? "Jira views" : "Notion views"} className="inline-flex flex-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-[13px] gap-1">
+            {(mode === "jira"
+              ? ([
+                  ["kanban", "Board", Kanban, boardIssues.length],
+                  ["backlog", "Backlog", Layers, filteredIssues.filter((t) => !t.sprint_id).length],
+                  ["list", "Issue List", ListIcon, filteredIssues.length],
+                ] as const)
+              : ([
+                  ["notion", "Tasks Table", ListTodo, filteredIssues.length],
+                  ["deadlines", "Deadlines & Calendar", Calendar, dueCount],
+                ] as const)
             ).map(([k, lbl, Icon, count]) => (
               <button
                 key={k}
@@ -1038,25 +1079,27 @@ export function TaskHub({
             <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
-              aria-label="Search issues by key, Jira key, title, or label"
+              aria-label={mode === "jira" ? "Search issues by key, Jira key, title, or label" : "Search tasks by title or label"}
               value={filters.query}
               onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
-              placeholder="Search key (ENG-12), Jira key, title, #label..."
+              placeholder={mode === "jira" ? "Search key (ENG-12), Jira key, title, #label..." : "Search tasks, #label..."}
               className="w-full rounded-xl border border-zinc-800 bg-zinc-950 pl-9 pr-3 py-2 text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
             />
           </div>
 
-          <select
-            aria-label="Filter by issue type"
-            value={filters.issueType}
-            onChange={(e) => setFilters((f) => ({ ...f, issueType: e.target.value as "" | IssueType }))}
-            className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-          >
-            <option value="">All Types</option>
-            {ISSUE_TYPE_META.map((it) => (
-              <option key={it.type} value={it.type}>{it.label}</option>
-            ))}
-          </select>
+          {mode === "jira" && (
+            <select
+              aria-label="Filter by issue type"
+              value={filters.issueType}
+              onChange={(e) => setFilters((f) => ({ ...f, issueType: e.target.value as "" | IssueType }))}
+              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
+            >
+              <option value="">All Types</option>
+              {ISSUE_TYPE_META.map((it) => (
+                <option key={it.type} value={it.type}>{it.label}</option>
+              ))}
+            </select>
+          )}
 
           <select
             aria-label="Filter by priority"
@@ -1084,7 +1127,7 @@ export function TaskHub({
             ))}
           </select>
 
-          {epics.length > 0 && (
+          {mode === "jira" && epics.length > 0 && (
             <select
               aria-label="Filter by Epic"
               value={filters.epicId}
@@ -1100,7 +1143,7 @@ export function TaskHub({
             </select>
           )}
 
-          {view === "kanban" && (
+          {mode === "jira" && view === "kanban" && (
             <select
               aria-label="Board swimlanes"
               value={swimlane}
@@ -1125,8 +1168,8 @@ export function TaskHub({
         </div>
       </div>
 
-      {/* Create Issue Panel */}
-      {creating && canManage && (
+      {/* Create Issue Panel (Jira mode) */}
+      {creating && canManage && mode === "jira" && (
         <form onSubmit={handleCreate} className="rounded-2xl border border-zinc-800 bg-zinc-900/90 p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-zinc-800/80">
             <span className="text-xs font-medium text-zinc-400">Issue Templates:</span>

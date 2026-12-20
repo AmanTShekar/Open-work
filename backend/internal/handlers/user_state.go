@@ -74,7 +74,7 @@ func (e *Env) ensureStateCache() *UserStateCache {
 
 func normalizeWorkspaceTab(tab string) string {
 	switch strings.TrimSpace(strings.ToLower(tab)) {
-	case "chat", "dm", "doc", "tasks", "media", "git", "automations", "roles", "trash", "admin":
+	case "chat", "dm", "doc", "tasks", "jira", "media", "git", "automations", "roles", "trash", "admin":
 		return strings.TrimSpace(strings.ToLower(tab))
 	default:
 		return "chat"
