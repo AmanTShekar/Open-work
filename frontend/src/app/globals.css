@@ -152,6 +152,27 @@
   padding-left: 1.65rem;
 }
 
+.ProseMirror ol {
+  list-style: decimal;
+  padding-left: 1.65rem;
+}
+
+.ProseMirror hr {
+  border: 0;
+  border-top: 1px solid #3f3f46;
+  margin: 1.25rem 0;
+}
+
+.ProseMirror code {
+  background: rgba(63, 63, 70, 0.45);
+  border: 1px solid rgba(82, 82, 91, 0.5);
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.35rem;
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  color: #f4f4f5;
+}
+
 .ProseMirror pre {
   background: #111115;
   border: 1px solid #27272a;

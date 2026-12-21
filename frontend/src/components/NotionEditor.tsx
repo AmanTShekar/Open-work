@@ -13,7 +13,9 @@ import {
   Italic,
   Heading1,
   Heading2,
+  Heading3,
   List,
+  ListOrdered,
   Plus,
   Check,
   CheckCircle2,
@@ -21,16 +23,25 @@ import {
   Circle,
   Clock,
   Code,
+  Code2,
+  Columns2,
   Copy,
   FileSpreadsheet,
   FileText,
   Film,
   Image as ImageIcon,
   Info,
+  Maximize2,
+  Minimize2,
+  Minus,
+  MoveHorizontal,
   Quote,
+  Redo2,
   RefreshCw,
   Search,
+  Strikethrough,
   Trash2,
+  Undo2,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -109,6 +120,40 @@ export function NotionEditor({
   const [showTaskComposer, setShowTaskComposer] = useState(false);
   const [selectedTaskDraft, setSelectedTaskDraft] = useState("");
   const [insertChecklistLine, setInsertChecklistLine] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [widthMode, setWidthMode] = useState<"wide" | "page">(() => {
+    if (typeof window === "undefined") return "wide";
+    try {
+      const saved = window.localStorage.getItem(`ow_doc_width_${userId || "default"}`);
+      return saved === "page" ? "page" : "wide";
+    } catch {
+      return "wide";
+    }
+  });
+  const [docStats, setDocStats] = useState<{ words: number; chars: number }>({ words: 0, chars: 0 });
+
+  function toggleWidthMode() {
+    setWidthMode((prev) => {
+      const next = prev === "wide" ? "page" : "wide";
+      try {
+        window.localStorage.setItem(`ow_doc_width_${userId || "default"}`, next);
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !slashMenuOpen) {
+        setIsFullscreen(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFullscreen, slashMenuOpen]);
 
   const loadedPageIdRef = useRef<string>("");
   const suppressDirtyRef = useRef(false);
@@ -156,6 +201,14 @@ export function NotionEditor({
     [canEdit, page.content_json, updateDirtyFlag]
   );
 
+  const updateDocStats = useCallback((ed: ReturnType<typeof useEditor>) => {
+    if (!ed) return;
+    const raw = ed.getText().trim();
+    const words = raw ? raw.split(/\s+/).length : 0;
+    const chars = raw.length;
+    setDocStats({ words, chars });
+  }, []);
+
   const editor = useEditor({
     immediatelyRender: false,
     editable: canEdit,
@@ -169,11 +222,12 @@ export function NotionEditor({
     ],
     content: (page.content_json as Record<string, unknown>) || { type: "doc", content: [{ type: "paragraph" }] },
     onUpdate: ({ editor: ed }) => {
+      updateDocStats(ed);
       syncDocDirty(titleRef.current, iconRef.current, ed.getJSON() as Record<string, unknown>);
     },
     editorProps: {
       attributes: {
-        class: "prose prose-invert prose-zinc max-w-none min-h-[460px] focus:outline-none py-5 text-[15px] leading-relaxed",
+        class: "prose prose-invert prose-zinc max-w-none min-h-[calc(100dvh-290px)] focus:outline-none py-3 text-[15.5px] leading-[1.75]",
       },
       handleKeyDown: (_view, event) => {
         if (event.key === "/") {
@@ -188,7 +242,8 @@ export function NotionEditor({
 
   useEffect(() => {
     editorRef.current = editor;
-  }, [editor]);
+    if (editor) updateDocStats(editor);
+  }, [editor, updateDocStats]);
 
   // Flush any genuine dirty edits from the previous page before switching editor content.
   useEffect(() => {
@@ -215,6 +270,7 @@ export function NotionEditor({
 
       suppressDirtyRef.current = true;
       editor.commands.setContent(page.content_json || { type: "doc", content: [{ type: "paragraph" }] });
+      updateDocStats(editor);
       lastSavedSnapshotRef.current = buildPageSnapshotKey({
         title: page.title,
         icon: normIcon,
@@ -237,7 +293,7 @@ export function NotionEditor({
       });
       return () => window.cancelAnimationFrame(raf);
     }
-  }, [page.id, page.title, page.icon, page.doc_type, page.content_json, canEdit, editor, updateDirtyFlag]);
+  }, [page.id, page.title, page.icon, page.doc_type, page.content_json, canEdit, editor, updateDirtyFlag, updateDocStats]);
 
   const triggerSaveFeedback = useCallback(
     (mode: "manual" | "auto", savedTitle: string, formattedTime: string) => {
@@ -548,200 +604,377 @@ export function NotionEditor({
     }
   }
 
+  const readMinutes = Math.max(1, Math.ceil(docStats.words / 200));
+
   return (
-    <div className="max-w-5xl mx-auto px-6 sm:px-10 py-8 sm:py-10">
-      {error && (
-        <div className="mb-4 rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-[13px] text-red-200">
-          {error}
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-zinc-800/80">
-        <div className="flex items-center gap-3.5 flex-1 min-w-0">
-          <div className="relative flex items-center gap-2 rounded-xl bg-zinc-900 border border-zinc-800 px-3 h-12 shrink-0">
-            <PageIcon icon={icon} docType={page.doc_type} className="w-5 h-5" />
-            {canEdit && (
-              <CustomSelect
-                ariaLabel="Page Icon"
-                variant="ghost"
-                size="xs"
-                value={icon}
-                onChange={(nextIcon) => {
-                  iconRef.current = nextIcon;
-                  setIcon(nextIcon);
-                  syncDocDirty(titleRef.current, nextIcon);
-                }}
-                options={PAGE_ICON_OPTIONS.map((opt) => ({
-                  value: opt.key,
-                  label: opt.label,
-                }))}
-              />
-            )}
-          </div>
-          <input
-            type="text"
-            value={title}
-            disabled={!canEdit}
-            onChange={(e) => {
-              const nextTitle = e.target.value;
-              titleRef.current = nextTitle;
-              setTitle(nextTitle);
-              syncDocDirty(nextTitle, iconRef.current);
-            }}
-            placeholder="Untitled page..."
-            className="w-full text-2xl sm:text-3xl font-bold tracking-tight bg-transparent text-white placeholder:text-zinc-500 focus:outline-none truncate"
-          />
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <TopSaveStatusPill
-            userId={userId}
-            canEdit={canEdit}
-            saving={saving}
-            dirty={dirty}
-            lastSaveMode={lastSaveMode}
-            savedAt={savedAt}
-            error={error}
-            settings={autoSaveSettings}
-            onUpdateSettings={updateAutoSaveSettings}
-            onOpenFullSettings={onOpenEditorSettings}
-          />
-          {onOpenCreate && (
-            <button
-              type="button"
-              onClick={onOpenCreate}
-              title="New Document, Spreadsheet, or Template"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
-            >
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">New / Template</span>
-            </button>
-          )}
-          {canEdit && (
-            <>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void handleSwitchToSheet()}
-                title="Convert this document into an editable Spreadsheet"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-3 py-2 text-[13px] font-medium text-emerald-300 transition disabled:opacity-50"
-              >
-                <FileSpreadsheet className="w-4 h-4" />
-                <span className="hidden md:inline">Use as Sheet</span>
-              </button>
-              <ManualSaveButton
+    <div
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 h-[100dvh] w-screen bg-[#09090b] flex flex-col overflow-hidden"
+          : "flex-1 min-h-0 h-full w-full bg-[#09090b] flex flex-col overflow-hidden"
+      }
+    >
+      {/* Docked Word-Style Header Bar */}
+      <header className="shrink-0 border-b border-zinc-800/80 bg-[#0b0b0f]/95 backdrop-blur px-4 sm:px-6 pt-2.5 pb-1.5 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 flex-1 min-w-[220px]">
+            <div className="inline-flex items-center gap-1 rounded-xl bg-zinc-900 border border-zinc-800 px-2 h-9 shrink-0">
+              <PageIcon icon={icon} docType={page.doc_type} className="w-4 h-4 shrink-0" />
+              {canEdit && (
+                <CustomSelect
+                  ariaLabel="Page Icon"
+                  variant="ghost"
+                  size="xs"
+                  value={icon}
+                  onChange={(nextIcon) => {
+                    iconRef.current = nextIcon;
+                    setIcon(nextIcon);
+                    syncDocDirty(titleRef.current, nextIcon);
+                  }}
+                  options={PAGE_ICON_OPTIONS.map((opt) => ({
+                    value: opt.key,
+                    label: opt.label,
+                  }))}
+                  triggerClassName="px-1.5 py-0.5 text-[11px] text-zinc-300"
+                  minMenuWidth={150}
+                />
+              )}
+            </div>
+            <input
+              type="text"
+              value={title}
+              disabled={!canEdit}
+              onChange={(e) => {
+                const nextTitle = e.target.value;
+                titleRef.current = nextTitle;
+                setTitle(nextTitle);
+                syncDocDirty(nextTitle, iconRef.current);
+              }}
+              placeholder="Untitled Document..."
+              className="flex-1 min-w-0 text-lg sm:text-xl font-bold tracking-tight bg-transparent text-white placeholder:text-zinc-500 focus:outline-none truncate"
+            />
+            <div className="hidden xl:block shrink-0">
+              <TopSaveStatusPill
+                userId={userId}
+                canEdit={canEdit}
                 saving={saving}
                 dirty={dirty}
-                justSaved={justSaved}
-                onSave={() => void saveNow("manual")}
+                lastSaveMode={lastSaveMode}
+                savedAt={savedAt}
+                error={error}
+                settings={autoSaveSettings}
+                onUpdateSettings={updateAutoSaveSettings}
+                onOpenFullSettings={onOpenEditorSettings}
               />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <div className="xl:hidden">
+              <TopSaveStatusPill
+                userId={userId}
+                canEdit={canEdit}
+                saving={saving}
+                dirty={dirty}
+                lastSaveMode={lastSaveMode}
+                savedAt={savedAt}
+                error={error}
+                settings={autoSaveSettings}
+                onUpdateSettings={updateAutoSaveSettings}
+                onOpenFullSettings={onOpenEditorSettings}
+              />
+            </div>
+
+            <button
+              type="button"
+              onClick={toggleWidthMode}
+              aria-pressed={widthMode === "wide"}
+              title={widthMode === "wide" ? "Switch to centered Page View (Word layout)" : "Expand to Full Width canvas"}
+              className={`h-8 inline-flex items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                widthMode === "wide"
+                  ? "border-zinc-700 bg-zinc-800/90 text-white"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 hover:text-white"
+              }`}
+            >
+              {widthMode === "wide" ? (
+                <Columns2 className="w-3.5 h-3.5 text-sky-400" />
+              ) : (
+                <MoveHorizontal className="w-3.5 h-3.5 text-emerald-400" />
+              )}
+              <span className="hidden lg:inline">{widthMode === "wide" ? "Full Width" : "Page View"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((v) => !v)}
+              aria-pressed={isFullscreen}
+              title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Editor"}
+              aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen Editor"}
+              className={`h-8 inline-flex items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                isFullscreen
+                  ? "border-indigo-400/60 bg-indigo-500/20 text-white"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+              }`}
+            >
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{isFullscreen ? "Exit Fullscreen" : "Fullscreen"}</span>
+            </button>
+
+            {onOpenCreate && (
               <button
-                onClick={moveToTrash}
-                aria-label="Move to 30-day Trash"
-                title="Move to 30-day Trash"
-                className="p-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-300 text-zinc-300 transition"
+                type="button"
+                onClick={onOpenCreate}
+                title="New Document, Spreadsheet, or Template"
+                className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 text-xs font-medium text-zinc-200 transition"
               >
-                <Trash2 className="w-4 h-4" />
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">New</span>
               </button>
-            </>
-          )}
+            )}
+
+            {canEdit && (
+              <>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSwitchToSheet()}
+                  title="Convert this document into an editable Spreadsheet"
+                  className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 text-xs font-medium text-emerald-300 transition disabled:opacity-50"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span className="hidden xl:inline">Use as Sheet</span>
+                </button>
+                <ManualSaveButton
+                  compact
+                  saving={saving}
+                  dirty={dirty}
+                  justSaved={justSaved}
+                  onSave={() => void saveNow("manual")}
+                />
+                <button
+                  type="button"
+                  onClick={moveToTrash}
+                  aria-label="Move to 30-day Trash"
+                  title="Move to 30-day Trash"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-300 text-zinc-300 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
 
-      <PageAccessStatusStrip
-        page={page}
-        pages={pages}
-        roles={roles}
-        canEdit={canEdit}
-        canConfigureAccess={canConfigureAccess}
-        onSaveAccess={handleSavePageAccess}
-      />
+        <PageAccessStatusStrip
+          page={page}
+          pages={pages}
+          roles={roles}
+          canEdit={canEdit}
+          canConfigureAccess={canConfigureAccess}
+          onSaveAccess={handleSavePageAccess}
+        />
+      </header>
 
+      {/* Word-Style Formatting Ribbon */}
       {canEdit && editor && (
-        <div className="relative flex flex-wrap items-center gap-1.5 my-4 px-2.5 py-2 rounded-xl border border-zinc-800/80 bg-zinc-900/50 text-zinc-300">
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleBold().run()}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("bold") ? "bg-white text-zinc-950" : ""}`}
-            aria-label="Bold"
-            title="Bold"
-          >
-            <Bold className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleItalic().run()}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("italic") ? "bg-white text-zinc-950" : ""}`}
-            aria-label="Italic"
-            title="Italic"
-          >
-            <Italic className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("heading", { level: 1 }) ? "bg-white text-zinc-950" : ""}`}
-            aria-label="Heading 1"
-            title="Heading 1"
-          >
-            <Heading1 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("heading", { level: 2 }) ? "bg-white text-zinc-950" : ""}`}
-            aria-label="Heading 2"
-            title="Heading 2"
-          >
-            <Heading2 className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleBulletList().run()}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("bulletList") ? "bg-white text-zinc-950" : ""}`}
-            aria-label="Bullet List"
-            title="Bullet List"
-          >
-            <List className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleTaskList().run()}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("taskList") ? "bg-white text-zinc-950" : ""}`}
-            aria-label="Checklist"
-            title="Checklist"
-          >
-            <CheckSquare className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleCodeBlock().run()}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("codeBlock") ? "bg-white text-zinc-950" : ""}`}
-            aria-label="Code Block"
-            title="Code Block"
-          >
-            <Code className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => editor.chain().focus().toggleBlockquote().run()}
-            className={`w-8 h-8 rounded-lg flex items-center justify-center hover:bg-zinc-800 transition ${editor.isActive("blockquote") ? "bg-white text-zinc-950" : ""}`}
-            aria-label="Quote"
-            title="Quote"
-          >
-            <Quote className="w-4 h-4" />
-          </button>
+        <div className="shrink-0 relative flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-1.5 border-b border-zinc-800/80 bg-[#0f0f15] text-zinc-300">
+          <div className="flex flex-wrap items-center gap-1">
+            {/* History */}
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().undo().run()}
+              disabled={!editor.can().undo()}
+              className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 disabled:opacity-35 transition"
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().redo().run()}
+              disabled={!editor.can().redo()}
+              className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 disabled:opacity-35 transition"
+              aria-label="Redo"
+              title="Redo (Ctrl+Y)"
+            >
+              <Redo2 className="w-3.5 h-3.5" />
+            </button>
+
+            <span className="w-px h-4 bg-zinc-800 mx-1" aria-hidden="true" />
+
+            {/* Headings */}
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().setParagraph().run()}
+              className={`px-2 h-7 rounded-md text-[11px] font-medium hover:bg-zinc-800 transition ${
+                !editor.isActive("heading") ? "bg-zinc-800 text-white" : "text-zinc-300"
+              }`}
+              title="Normal Text"
+            >
+              Normal
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("heading", { level: 1 }) ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Heading 1"
+              title="Heading 1"
+            >
+              <Heading1 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("heading", { level: 2 }) ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Heading 2"
+              title="Heading 2"
+            >
+              <Heading2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleHeading({ level: 3 }).run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("heading", { level: 3 }) ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Heading 3"
+              title="Heading 3"
+            >
+              <Heading3 className="w-3.5 h-3.5" />
+            </button>
+
+            <span className="w-px h-4 bg-zinc-800 mx-1" aria-hidden="true" />
+
+            {/* Inline Text Formatting */}
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleBold().run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("bold") ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Bold"
+              title="Bold (Ctrl+B)"
+            >
+              <Bold className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleItalic().run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("italic") ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Italic"
+              title="Italic (Ctrl+I)"
+            >
+              <Italic className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleStrike().run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("strike") ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Strikethrough"
+              title="Strikethrough"
+            >
+              <Strikethrough className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleCode().run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("code") ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Inline Code"
+              title="Inline Code"
+            >
+              <Code className="w-3.5 h-3.5" />
+            </button>
+
+            <span className="w-px h-4 bg-zinc-800 mx-1" aria-hidden="true" />
+
+            {/* Lists & Blocks */}
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleBulletList().run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("bulletList") ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Bullet List"
+              title="Bullet List"
+            >
+              <List className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleOrderedList().run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("orderedList") ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Numbered List"
+              title="Numbered List"
+            >
+              <ListOrdered className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleTaskList().run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("taskList") ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Checklist"
+              title="Task Checklist"
+            >
+              <CheckSquare className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleBlockquote().run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("blockquote") ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Quote"
+              title="Block Quote"
+            >
+              <Quote className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().toggleCodeBlock().run()}
+              className={`w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition ${
+                editor.isActive("codeBlock") ? "bg-white text-zinc-950" : ""
+              }`}
+              aria-label="Code Block"
+              title="Code Block"
+            >
+              <Code2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => editor.chain().focus().setHorizontalRule().run()}
+              className="w-7 h-7 rounded-md flex items-center justify-center hover:bg-zinc-800 transition"
+              aria-label="Insert Horizontal Divider"
+              title="Insert Divider Line"
+            >
+              <Minus className="w-3.5 h-3.5" />
+            </button>
+          </div>
 
           {canManageTasks && (
             <button
               type="button"
               onClick={openPageTaskComposer}
-              className={`ml-auto inline-flex items-center gap-1.5 rounded-lg border px-2.5 h-8 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 h-7 text-[11px] font-medium transition ${
                 showTaskComposer
                   ? "border-white bg-white text-zinc-950 font-semibold"
                   : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200"
               }`}
-              title="Assign a trackable task & deadline from this page"
+              title="Assign a trackable task & deadline from this document"
             >
               <CalendarPlus className="w-3.5 h-3.5" />
               <span>Assign Task + Deadline</span>
@@ -749,7 +982,7 @@ export function NotionEditor({
           )}
 
           {slashMenuOpen && (
-            <div className="absolute left-0 top-12 z-20 w-60 rounded-xl border border-zinc-700 bg-zinc-900 p-2 shadow-2xl text-[13px] space-y-0.5">
+            <div className="absolute left-4 top-10 z-30 w-64 rounded-xl border border-zinc-700 bg-[#111118] p-2 shadow-2xl text-[13px] space-y-0.5">
               <div className="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Insert Block</div>
               {canManageTasks && (
                 <button
@@ -769,6 +1002,13 @@ export function NotionEditor({
               </button>
               <button
                 type="button"
+                onClick={() => insertSlashBlock(() => editor.chain().focus().toggleHeading({ level: 2 }).run())}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100"
+              >
+                Heading 2
+              </button>
+              <button
+                type="button"
                 onClick={() => insertSlashBlock(() => editor.chain().focus().toggleTaskList().run())}
                 className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100"
               >
@@ -783,10 +1023,24 @@ export function NotionEditor({
               </button>
               <button
                 type="button"
+                onClick={() => insertSlashBlock(() => editor.chain().focus().toggleOrderedList().run())}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100"
+              >
+                Numbered List
+              </button>
+              <button
+                type="button"
                 onClick={() => insertSlashBlock(() => editor.chain().focus().toggleCodeBlock().run())}
                 className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100"
               >
                 Code Snippet
+              </button>
+              <button
+                type="button"
+                onClick={() => insertSlashBlock(() => editor.chain().focus().setHorizontalRule().run())}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-zinc-800 text-zinc-100"
+              >
+                Divider Line
               </button>
               <button
                 type="button"
@@ -800,125 +1054,190 @@ export function NotionEditor({
         </div>
       )}
 
-      {(showTaskComposer || linkedTasks.length > 0) && (
-        <div className="my-4 rounded-2xl border border-zinc-800/85 bg-[#0d0d12] p-3.5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-emerald-400" />
-              <span className="text-[13px] font-semibold text-white">
-                Page Tasks &amp; Deadlines ({linkedTasks.length})
-              </span>
+      {/* Full-Length Scrollable Document Surface */}
+      <div className="flex-1 min-h-0 overflow-y-auto ow-scroll-gutter">
+        <div
+          className={
+            widthMode === "wide"
+              ? "w-full max-w-none min-h-full px-5 sm:px-8 lg:px-12 py-4 sm:py-6 flex flex-col"
+              : "w-full max-w-[940px] mx-auto min-h-full px-3 sm:px-6 py-4 sm:py-7 flex flex-col"
+          }
+        >
+          {error && (
+            <div className="mb-4 rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-[13px] text-red-200">
+              {error}
             </div>
-            {canManageTasks && (
-              <button
-                type="button"
-                onClick={openPageTaskComposer}
-                className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 transition"
-              >
-                {showTaskComposer ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
-                <span>{showTaskComposer ? "Close" : "Assign Task"}</span>
-              </button>
-            )}
-          </div>
+          )}
 
-          {showTaskComposer && canManageTasks && (
-            <div className="space-y-2">
-              <QuickNotionTaskBar
-                users={users}
-                initialTitle={selectedTaskDraft}
-                placeholder="Describe task for this doc, pick assignees & deadline..."
-                submitLabel="Assign Task"
-                onSubmit={handleCreateDocTask}
-              />
-              {canEdit && (
-                <label className="inline-flex items-center gap-2 text-xs text-zinc-400 cursor-pointer px-1">
-                  <input
-                    type="checkbox"
-                    checked={insertChecklistLine}
-                    onChange={(e) => setInsertChecklistLine(e.target.checked)}
-                    className="rounded border-zinc-700 bg-zinc-900"
+          {(showTaskComposer || linkedTasks.length > 0) && (
+            <div className="mb-4 rounded-2xl border border-zinc-800/85 bg-[#0d0d12] p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-emerald-400" />
+                  <span className="text-[13px] font-semibold text-white">
+                    Page Tasks &amp; Deadlines ({linkedTasks.length})
+                  </span>
+                </div>
+                {canManageTasks && (
+                  <button
+                    type="button"
+                    onClick={openPageTaskComposer}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 transition"
+                  >
+                    {showTaskComposer ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                    <span>{showTaskComposer ? "Close" : "Assign Task"}</span>
+                  </button>
+                )}
+              </div>
+
+              {showTaskComposer && canManageTasks && (
+                <div className="space-y-2">
+                  <QuickNotionTaskBar
+                    users={users}
+                    initialTitle={selectedTaskDraft}
+                    placeholder="Describe task for this doc, pick assignees & deadline..."
+                    submitLabel="Assign Task"
+                    onSubmit={handleCreateDocTask}
                   />
-                  <span>Also insert checklist item with @assignee &amp; deadline into this page</span>
-                </label>
+                  {canEdit && (
+                    <label className="inline-flex items-center gap-2 text-xs text-zinc-400 cursor-pointer px-1">
+                      <input
+                        type="checkbox"
+                        checked={insertChecklistLine}
+                        onChange={(e) => setInsertChecklistLine(e.target.checked)}
+                        className="rounded border-zinc-700 bg-zinc-900"
+                      />
+                      <span>Also insert checklist item with @assignee &amp; deadline into this page</span>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {linkedTasks.length > 0 && (
+                <div className="divide-y divide-zinc-800/75 rounded-xl border border-zinc-800/80 bg-zinc-950/60">
+                  {linkedTasks.map((t) => {
+                    const isDone = t.status === "done";
+                    return (
+                      <div
+                        key={t.id}
+                        className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <button
+                            type="button"
+                            disabled={!canManageTasks}
+                            onClick={() =>
+                              void handleUpdateDocTask(t.id, { status: isDone ? "todo" : "done" })
+                            }
+                            aria-label={isDone ? `Reopen ${t.title}` : `Complete ${t.title}`}
+                            className="text-zinc-400 hover:text-emerald-400 transition shrink-0"
+                          >
+                            {isDone ? (
+                              <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                            ) : (
+                              <Circle className="w-4 h-4" />
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenTask?.(t.id)}
+                            className={`text-left text-[13px] font-medium hover:underline truncate ${
+                              isDone ? "line-through text-zinc-500" : "text-white"
+                            }`}
+                          >
+                            {t.title}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onOpenTask?.(t.id)}
+                            className="font-mono text-[11px] text-sky-400 hover:text-sky-300 shrink-0"
+                          >
+                            {t.code}
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                          <InlineAssigneePicker
+                            assigneeIds={t.assignee_ids}
+                            users={users}
+                            disabled={!canManageTasks}
+                            compact
+                            onSave={(next) =>
+                              handleUpdateDocTask(t.id, { assignee_ids: next, has_assignees: true })
+                            }
+                          />
+                          <InlineDeadlinePicker
+                            dueAt={t.due_at}
+                            status={t.status}
+                            disabled={!canManageTasks}
+                            onSave={(nextDue) =>
+                              handleUpdateDocTask(t.id, {
+                                due_at: nextDue,
+                                clear_due_at: nextDue === null,
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}
 
-          {linkedTasks.length > 0 && (
-            <div className="divide-y divide-zinc-800/75 rounded-xl border border-zinc-800/80 bg-zinc-950/60">
-              {linkedTasks.map((t) => {
-                const isDone = t.status === "done";
-                return (
-                  <div
-                    key={t.id}
-                    className="px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <button
-                        type="button"
-                        disabled={!canManageTasks}
-                        onClick={() =>
-                          void handleUpdateDocTask(t.id, { status: isDone ? "todo" : "done" })
-                        }
-                        aria-label={isDone ? `Reopen ${t.title}` : `Complete ${t.title}`}
-                        className="text-zinc-400 hover:text-emerald-400 transition shrink-0"
-                      >
-                        {isDone ? (
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                        ) : (
-                          <Circle className="w-4 h-4" />
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenTask?.(t.id)}
-                        className={`text-left text-[13px] font-medium hover:underline truncate ${
-                          isDone ? "line-through text-zinc-500" : "text-white"
-                        }`}
-                      >
-                        {t.title}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onOpenTask?.(t.id)}
-                        className="font-mono text-[11px] text-sky-400 hover:text-sky-300 shrink-0"
-                      >
-                        {t.code}
-                      </button>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0 pl-6 sm:pl-0">
-                      <InlineAssigneePicker
-                        assigneeIds={t.assignee_ids}
-                        users={users}
-                        disabled={!canManageTasks}
-                        compact
-                        onSave={(next) =>
-                          handleUpdateDocTask(t.id, { assignee_ids: next, has_assignees: true })
-                        }
-                      />
-                      <InlineDeadlinePicker
-                        dueAt={t.due_at}
-                        status={t.status}
-                        disabled={!canManageTasks}
-                        onSave={(nextDue) =>
-                          handleUpdateDocTask(t.id, {
-                            due_at: nextDue,
-                            clear_due_at: nextDue === null,
-                          })
-                        }
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+          <div
+            onClick={(e) => {
+              if (canEdit && e.target === e.currentTarget) {
+                editor?.chain().focus().run();
+              }
+            }}
+            className={
+              widthMode === "page"
+                ? "flex-1 rounded-2xl border border-zinc-800/80 bg-[#0d0d12] px-6 sm:px-10 py-6 shadow-2xl shadow-black/40 cursor-text"
+                : "flex-1 rounded-xl border border-zinc-800/45 bg-[#0b0b0f] px-5 sm:px-8 py-5 cursor-text"
+            }
+          >
+            <EditorContent editor={editor} />
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Word-Style Status Bar */}
+      <footer className="shrink-0 border-t border-zinc-800/80 bg-[#0b0b0f] px-4 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="font-mono text-zinc-300">
+            {docStats.words} {docStats.words === 1 ? "word" : "words"}
+          </span>
+          <span aria-hidden="true" className="text-zinc-700">·</span>
+          <span className="font-mono">{docStats.chars} characters</span>
+          <span aria-hidden="true" className="text-zinc-700">·</span>
+          <span>~{readMinutes} min read</span>
+          {canEdit && (
+            <>
+              <span aria-hidden="true" className="hidden sm:inline text-zinc-700">·</span>
+              <span className="hidden sm:inline text-zinc-500">Type <kbd className="rounded border border-zinc-800 bg-zinc-900 px-1 py-0.5 text-[10px] text-zinc-300">/</kbd> to insert blocks</span>
+            </>
           )}
         </div>
-      )}
 
-      <div className="mt-2">
-        <EditorContent editor={editor} />
-      </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleWidthMode}
+            className="hover:text-zinc-100 transition"
+          >
+            {widthMode === "wide" ? "Full Width Layout" : "Word Page View"}
+          </button>
+          <span aria-hidden="true" className="text-zinc-700">·</span>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            className="hover:text-zinc-100 transition font-medium text-zinc-300"
+          >
+            {isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Focus"}
+          </button>
+        </div>
+      </footer>
 
       <SaveNotificationToast toast={saveToast} onDismiss={() => setSaveToast(null)} />
     </div>

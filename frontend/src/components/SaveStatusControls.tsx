@@ -227,11 +227,13 @@ export function ManualSaveButton({
   saving,
   dirty,
   justSaved,
+  compact = false,
   onSave,
 }: {
   saving: boolean;
   dirty: boolean;
   justSaved: boolean;
+  compact?: boolean;
   onSave: () => void;
 }) {
   const shortcut = getSaveShortcutLabel();
@@ -243,7 +245,9 @@ export function ManualSaveButton({
       onClick={onSave}
       disabled={saving}
       title={`Save now (${shortcut})`}
-      className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-[13px] font-semibold transition disabled:opacity-50 ${
+      className={`inline-flex items-center font-semibold transition disabled:opacity-50 ${
+        compact ? "h-8 gap-1.5 rounded-lg px-2.5 text-xs" : "gap-2 rounded-xl px-3.5 py-2 text-[13px]"
+      } ${
         dirty
           ? "bg-amber-400 hover:bg-amber-300 text-zinc-950 shadow-sm"
           : showSavedState
@@ -255,12 +259,12 @@ export function ManualSaveButton({
     >
       {saving ? (
         <>
-          <Save className="w-4 h-4" />
+          <Save className={compact ? "w-3.5 h-3.5" : "w-4 h-4"} />
           <span>Saving...</span>
         </>
       ) : dirty ? (
         <>
-          <Save className="w-4 h-4" />
+          <Save className={compact ? "w-3.5 h-3.5" : "w-4 h-4"} />
           <span>Save</span>
           <kbd className="hidden sm:inline-block rounded bg-black/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold">
             {shortcut}
@@ -268,7 +272,7 @@ export function ManualSaveButton({
         </>
       ) : (
         <>
-          <Check className="w-4 h-4 text-emerald-400" />
+          <Check className={compact ? "w-3.5 h-3.5 text-emerald-400" : "w-4 h-4 text-emerald-400"} />
           <span>Saved</span>
           <kbd className="hidden sm:inline-block rounded border border-emerald-500/30 bg-black/20 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300/90">
             {shortcut}

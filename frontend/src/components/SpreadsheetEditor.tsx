@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import type { WorkbookInstance } from "@fortune-sheet/react";
 import "@fortune-sheet/react/dist/index.css";
 import type ExcelJS from "exceljs";
-import { Download, FileSpreadsheet, FileText, Plus, Trash2, Upload } from "lucide-react";
+import { Download, FileSpreadsheet, FileText, Maximize2, Minimize2, Plus, Trash2, Upload } from "lucide-react";
 import { api } from "@/lib/api";
 import { buildPageSnapshotKey, compactSpreadsheetSheets } from "@/lib/autoSaveSettings";
 import { convertFortuneSheetsToTipTapDoc } from "@/lib/docTemplates";
@@ -166,6 +166,18 @@ export function SpreadsheetEditor({
   const [saveToast, setSaveToast] = useState<SaveToastPayload | null>(null);
   const [error, setError] = useState("");
   const [sheetKey, setSheetKey] = useState(0);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setIsFullscreen(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFullscreen]);
 
   const updateDirtyFlag = useCallback((nextDirty: boolean) => {
     dirtyRef.current = nextDirty;
@@ -596,103 +608,130 @@ export function SpreadsheetEditor({
   }
 
   return (
-    <div className="min-h-[calc(100dvh-48px)] flex flex-col">
-      <div className="px-6 py-3.5 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-3 bg-[#0b0b0e] shrink-0">
-        <div className="flex items-center gap-3 flex-1 min-w-[200px]">
-          <div className="w-10 h-10 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
-            <PageIcon icon={icon} docType="sheet" className="w-5 h-5" />
+    <div
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 h-[100dvh] w-screen bg-[#09090b] flex flex-col overflow-hidden"
+          : "flex-1 min-h-0 h-full w-full flex flex-col overflow-hidden"
+      }
+    >
+      <div className="px-4 sm:px-6 pt-2.5 pb-1.5 border-b border-zinc-800/80 bg-[#0b0b0f]/95 backdrop-blur shrink-0 space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
+            <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
+              <PageIcon icon={icon} docType="sheet" className="w-4 h-4" />
+            </div>
+            <input
+              type="text"
+              value={title}
+              disabled={!canEdit}
+              onChange={(e) => {
+                const nextTitle = e.target.value;
+                userInteractedRef.current = true;
+                titleRef.current = nextTitle;
+                setTitle(nextTitle);
+                syncSheetDirty(nextTitle, iconRef.current);
+              }}
+              placeholder="Untitled Spreadsheet..."
+              className="flex-1 min-w-0 text-lg sm:text-xl font-bold tracking-tight bg-transparent text-white placeholder:text-zinc-500 focus:outline-none truncate"
+            />
+            <span className="hidden xl:inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10.5px] font-medium text-emerald-300 shrink-0">
+              <FileSpreadsheet className="w-3 h-3" /> .xlsx
+            </span>
           </div>
-          <input
-            type="text"
-            value={title}
-            disabled={!canEdit}
-            onChange={(e) => {
-              const nextTitle = e.target.value;
-              userInteractedRef.current = true;
-              titleRef.current = nextTitle;
-              setTitle(nextTitle);
-              syncSheetDirty(nextTitle, iconRef.current);
-            }}
-            className="flex-1 text-xl font-bold tracking-tight bg-transparent text-white focus:outline-none truncate"
-          />
-          <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-300">
-            <FileSpreadsheet className="w-3.5 h-3.5" /> Sheet (.xlsx)
-          </span>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <TopSaveStatusPill
-            userId={userId}
-            canEdit={canEdit}
-            saving={saving}
-            dirty={dirty}
-            lastSaveMode={lastSaveMode}
-            savedAt={savedAt}
-            error={error}
-            settings={autoSaveSettings}
-            onUpdateSettings={updateAutoSaveSettings}
-            onOpenFullSettings={onOpenEditorSettings}
-          />
-          {canEdit && (
-            <>
-              <input ref={fileInputRef} type="file" accept=".xlsx,.csv" onChange={handleImportFile} className="hidden" />
-              <button
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-[13px] font-medium text-zinc-200 transition"
-              >
-                <Upload className="w-4 h-4" /> Import .xlsx/.csv
-              </button>
-            </>
-          )}
-          <button
-            onClick={handleExportXlsx}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-[13px] font-medium text-zinc-200 transition"
-          >
-            <Download className="w-4 h-4" /> Export .xlsx
-          </button>
-          {onOpenCreate && (
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <TopSaveStatusPill
+              userId={userId}
+              canEdit={canEdit}
+              saving={saving}
+              dirty={dirty}
+              lastSaveMode={lastSaveMode}
+              savedAt={savedAt}
+              error={error}
+              settings={autoSaveSettings}
+              onUpdateSettings={updateAutoSaveSettings}
+              onOpenFullSettings={onOpenEditorSettings}
+            />
             <button
               type="button"
-              onClick={onOpenCreate}
-              title="New Document, Spreadsheet, or Template"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition"
+              onClick={() => setIsFullscreen((v) => !v)}
+              aria-pressed={isFullscreen}
+              title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Spreadsheet"}
+              aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen Spreadsheet"}
+              className={`h-8 inline-flex items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition ${
+                isFullscreen
+                  ? "border-indigo-400/60 bg-indigo-500/20 text-white"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+              }`}
             >
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">New / Template</span>
+              {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              <span className="hidden sm:inline">{isFullscreen ? "Exit Fullscreen" : "Fullscreen"}</span>
             </button>
-          )}
-          {canEdit && (
-            <>
+            {canEdit && (
+              <>
+                <input ref={fileInputRef} type="file" accept=".xlsx,.csv" onChange={handleImportFile} className="hidden" />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  title="Import .xlsx or .csv"
+                  className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 text-xs font-medium text-zinc-200 transition"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span className="hidden lg:inline">Import</span>
+                </button>
+              </>
+            )}
+            <button
+              onClick={handleExportXlsx}
+              title="Export .xlsx"
+              className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 text-xs font-medium text-zinc-200 transition"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">Export</span>
+            </button>
+            {onOpenCreate && (
               <button
                 type="button"
-                disabled={saving}
-                onClick={() => void handleSwitchToDoc()}
-                title="Convert this spreadsheet into a Document"
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] font-medium text-zinc-200 transition disabled:opacity-50"
+                onClick={onOpenCreate}
+                title="New Document, Spreadsheet, or Template"
+                className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 text-xs font-medium text-zinc-200 transition"
               >
-                <FileText className="w-4 h-4" />
-                <span className="hidden md:inline">Use as Doc</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">New</span>
               </button>
-              <ManualSaveButton
-                saving={saving}
-                dirty={dirty}
-                justSaved={justSaved}
-                onSave={() => void saveWorkbook("manual")}
-              />
-              <button
-                onClick={moveToTrash}
-                aria-label="Move to 30-day Trash"
-                title="Move to 30-day Trash"
-                className="p-2.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-300 text-zinc-300 transition"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </>
-          )}
+            )}
+            {canEdit && (
+              <>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void handleSwitchToDoc()}
+                  title="Convert this spreadsheet into a Document"
+                  className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 text-xs font-medium text-zinc-200 transition disabled:opacity-50"
+                >
+                  <FileText className="w-3.5 h-3.5" />
+                  <span className="hidden xl:inline">Use as Doc</span>
+                </button>
+                <ManualSaveButton
+                  compact
+                  saving={saving}
+                  dirty={dirty}
+                  justSaved={justSaved}
+                  onSave={() => void saveWorkbook("manual")}
+                />
+                <button
+                  onClick={moveToTrash}
+                  aria-label="Move to 30-day Trash"
+                  title="Move to 30-day Trash"
+                  className="h-8 w-8 inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-red-500/15 hover:border-red-500/40 hover:text-red-300 text-zinc-300 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
 
-      <div className="px-6 bg-[#0b0b0e] shrink-0">
         <PageAccessStatusStrip
           page={page}
           pages={pages}
@@ -704,7 +743,7 @@ export function SpreadsheetEditor({
       </div>
 
       {error && (
-        <div className="mx-6 mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+        <div className="mx-6 mt-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300 shrink-0">
           {error}
         </div>
       )}
@@ -716,29 +755,30 @@ export function SpreadsheetEditor({
         onKeyDown={() => {
           userInteractedRef.current = true;
         }}
-        className="w-full flex-1 bg-white text-zinc-900 relative"
-        style={{ height: "max(540px, calc(100dvh - 155px))", minHeight: "540px" }}
+        className="w-full flex-1 min-h-[480px] bg-white text-zinc-900 relative overflow-hidden"
       >
-        <Workbook
-          key={`${page.id}-${sheetKey}`}
-          ref={workbookRef}
-          data={sheets as unknown as React.ComponentProps<typeof Workbook>["data"]}
-          onChange={(nextSheets) => {
-            const cast = nextSheets as unknown as FortuneSheet[];
-            latestSheetsRef.current = cast;
-            syncSheetDirty(titleRef.current, iconRef.current, cast);
-          }}
-          onOp={() => {
-            if (!canEdit || !userInteractedRef.current) return;
-            queueMicrotask(() => {
-              syncSheetDirty(titleRef.current, iconRef.current);
-            });
-          }}
-          allowEdit={canEdit}
-          showToolbar={canEdit}
-          showFormulaBar={true}
-          showSheetTabs={true}
-        />
+        <div className="absolute inset-0">
+          <Workbook
+            key={`${page.id}-${sheetKey}`}
+            ref={workbookRef}
+            data={sheets as unknown as React.ComponentProps<typeof Workbook>["data"]}
+            onChange={(nextSheets) => {
+              const cast = nextSheets as unknown as FortuneSheet[];
+              latestSheetsRef.current = cast;
+              syncSheetDirty(titleRef.current, iconRef.current, cast);
+            }}
+            onOp={() => {
+              if (!canEdit || !userInteractedRef.current) return;
+              queueMicrotask(() => {
+                syncSheetDirty(titleRef.current, iconRef.current);
+              });
+            }}
+            allowEdit={canEdit}
+            showToolbar={canEdit}
+            showFormulaBar={true}
+            showSheetTabs={true}
+          />
+        </div>
       </div>
 
       <SaveNotificationToast toast={saveToast} onDismiss={() => setSaveToast(null)} />

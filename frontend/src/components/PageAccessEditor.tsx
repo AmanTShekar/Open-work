@@ -330,53 +330,55 @@ export function PageAccessStatusStrip({
 
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs border-b border-zinc-800/60">
-        <div className="flex flex-wrap items-center gap-2 text-zinc-300">
+      <div className="flex flex-wrap items-center justify-between gap-2 py-1.5 text-[11px]">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-zinc-400 min-w-0">
           {page.author_username && (
-            <span className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/75 px-2.5 py-1 text-[11px] text-zinc-200">
-              <User className="w-3 h-3 text-zinc-400" />
+            <span className="inline-flex items-center gap-1 text-zinc-300">
+              <User className="w-3 h-3 text-zinc-400 shrink-0" />
               <span>
-                {page.is_author ? `You (@${page.author_username})` : `Author: @${page.author_username}`}
+                {page.is_author ? `You (@${page.author_username})` : `@${page.author_username}`}
               </span>
             </span>
           )}
+          {page.author_username && <span className="text-zinc-700" aria-hidden="true">·</span>}
           <span
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900/75 px-2.5 py-1 text-[11px] text-zinc-300"
+            className="inline-flex items-center gap-1 text-zinc-300 min-w-0"
             title={visSummary.label}
           >
-            <FolderTree className="w-3 h-3 text-zinc-400" />
+            <FolderTree className="w-3 h-3 text-zinc-400 shrink-0" />
             <span className="truncate max-w-[180px]">{placementText}</span>
           </span>
+          <span className="text-zinc-700" aria-hidden="true">·</span>
           <span
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium ${
               visSummary.tone === "private"
                 ? "border-amber-500/35 bg-amber-500/12 text-amber-200"
                 : visSummary.tone === "roles"
                   ? "border-indigo-500/35 bg-indigo-500/12 text-indigo-200"
-                  : "border-zinc-800 bg-zinc-900/75 text-zinc-300"
+                  : "border-zinc-800 bg-zinc-900/80 text-zinc-300"
             }`}
             title={visSummary.label}
           >
             {visSummary.tone === "private" ? (
-              <Lock className="w-3 h-3 shrink-0" />
+              <Lock className="w-2.5 h-2.5 shrink-0" />
             ) : visSummary.tone === "roles" ? (
-              <Shield className="w-3 h-3 shrink-0" />
+              <Shield className="w-2.5 h-2.5 shrink-0" />
             ) : (
-              <Globe className="w-3 h-3 shrink-0" />
+              <Globe className="w-2.5 h-2.5 shrink-0" />
             )}
-            <span>Shows: {visSummary.shortLabel}</span>
+            <span>{visSummary.shortLabel}</span>
           </span>
           <span
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium ${
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium ${
               !canEdit
                 ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
                 : editSummary.tone === "author"
                   ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-200"
-                  : "border-zinc-800 bg-zinc-900/75 text-zinc-300"
+                  : "border-zinc-800 bg-zinc-900/80 text-zinc-300"
             }`}
             title={editSummary.label}
           >
-            <Edit3 className="w-3 h-3 shrink-0" />
+            <Edit3 className="w-2.5 h-2.5 shrink-0" />
             <span>
               {!canEdit ? `Read-Only (${editSummary.shortLabel})` : `Edit: ${editSummary.shortLabel}`}
             </span>
@@ -387,7 +389,7 @@ export function PageAccessStatusStrip({
           <button
             type="button"
             onClick={openModal}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-100 transition"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/90 hover:bg-zinc-800 hover:border-zinc-700 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition shrink-0"
           >
             <SlidersHorizontal className="w-3 h-3 text-sky-400" />
             <span>Edit Rights &amp; Location</span>
