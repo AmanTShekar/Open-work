@@ -37,6 +37,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api, buildWebSocketURL, tryRefreshSession } from "@/lib/api";
+import { getFastCache, getFastCacheSync, setFastCache } from "@/lib/fastCache";
 import { resolveDMPreviewReceipt } from "@/lib/dmReadReceipts";
 import { isNotionTaskItem } from "@/lib/notionTasks";
 import { getSearchKindMeta, parseSnippetHighlights } from "@/lib/searchUtils";
@@ -85,20 +86,65 @@ import { MediaGallerySkeleton, WorkspaceModuleSkeleton } from "./MediaSkeletons"
 
 const TabLoader = () => <WorkspaceModuleSkeleton />;
 
-const NotionEditor = dynamic(() => import("./NotionEditor").then((m) => m.NotionEditor), { ssr: false, loading: TabLoader });
-const TrashPagesView = dynamic(() => import("./NotionEditor").then((m) => m.TrashPagesView), { ssr: false, loading: TabLoader });
-const SpreadsheetEditor = dynamic(() => import("./SpreadsheetEditor").then((m) => m.SpreadsheetEditor), { ssr: false, loading: TabLoader });
-const MediaHub = dynamic(() => import("./MediaHub").then((m) => m.MediaHub), {
+const loadNotionEditorMod = () => import("./NotionEditor");
+const loadSpreadsheetMod = () => import("./SpreadsheetEditor");
+const loadMediaHubMod = () => import("./MediaHub");
+const loadChatHubMod = () => import("./ChatHub");
+const loadVoiceRoomMod = () => import("./VoiceRoomPanel");
+const loadGitHubPanelMod = () => import("./GitHubPanel");
+const loadRoleManagerMod = () => import("./RoleManager");
+const loadOrgAdminPanelMod = () => import("./OrgAdminPanel");
+const loadInviteModalMod = () => import("./InviteModal");
+const loadAutomationHubMod = () => import("./AutomationHub");
+
+function prefetchWorkspaceModules() {
+  if (typeof window === "undefined") return;
+  const loaders = [
+    loadChatHubMod,
+    loadNotionEditorMod,
+    loadMediaHubMod,
+    loadGitHubPanelMod,
+    loadSpreadsheetMod,
+    loadRoleManagerMod,
+    loadAutomationHubMod,
+    loadVoiceRoomMod,
+  ];
+  let idx = 0;
+  const pump = () => {
+    if (idx >= loaders.length) return;
+    const load = loaders[idx++];
+    void load()
+      .catch(() => {})
+      .finally(() => {
+        scheduleNext();
+      });
+  };
+  const scheduleNext = () => {
+    const ric = (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      .requestIdleCallback;
+    if (ric) {
+      ric(pump, { timeout: 1800 });
+    } else {
+      window.setTimeout(pump, 180);
+    }
+  };
+  window.setTimeout(scheduleNext, 900);
+}
+
+const NotionEditor = dynamic(() => loadNotionEditorMod().then((m) => m.NotionEditor), { ssr: false, loading: TabLoader });
+const TrashPagesView = dynamic(() => loadNotionEditorMod().then((m) => m.TrashPagesView), { ssr: false, loading: TabLoader });
+const SpreadsheetEditor = dynamic(() => loadSpreadsheetMod().then((m) => m.SpreadsheetEditor), { ssr: false, loading: TabLoader });
+const MediaHub = dynamic(() => loadMediaHubMod().then((m) => m.MediaHub), {
   ssr: false,
   loading: () => <MediaGallerySkeleton />,
 });
-const ChatHub = dynamic(() => import("./ChatHub").then((m) => m.ChatHub), { ssr: false, loading: TabLoader });
-const VoiceRoomPanel = dynamic(() => import("./VoiceRoomPanel").then((m) => m.VoiceRoomPanel), { ssr: false });
-const GitHubPanel = dynamic(() => import("./GitHubPanel").then((m) => m.GitHubPanel), { ssr: false, loading: TabLoader });
-const RoleManager = dynamic(() => import("./RoleManager").then((m) => m.RoleManager), { ssr: false, loading: TabLoader });
-const OrgAdminPanel = dynamic(() => import("./OrgAdminPanel").then((m) => m.OrgAdminPanel), { ssr: false, loading: TabLoader });
-const InviteModal = dynamic(() => import("./InviteModal").then((m) => m.InviteModal), { ssr: false });
-const AutomationHub = dynamic(() => import("./AutomationHub").then((m) => m.AutomationHub), { ssr: false, loading: TabLoader });
+const ChatHub = dynamic(() => loadChatHubMod().then((m) => m.ChatHub), { ssr: false, loading: TabLoader });
+const VoiceRoomPanel = dynamic(() => loadVoiceRoomMod().then((m) => m.VoiceRoomPanel), { ssr: false });
+const GitHubPanel = dynamic(() => loadGitHubPanelMod().then((m) => m.GitHubPanel), { ssr: false, loading: TabLoader });
+const RoleManager = dynamic(() => loadRoleManagerMod().then((m) => m.RoleManager), { ssr: false, loading: TabLoader });
+const OrgAdminPanel = dynamic(() => loadOrgAdminPanelMod().then((m) => m.OrgAdminPanel), { ssr: false, loading: TabLoader });
+const InviteModal = dynamic(() => loadInviteModalMod().then((m) => m.InviteModal), { ssr: false });
+const AutomationHub = dynamic(() => loadAutomationHubMod().then((m) => m.AutomationHub), { ssr: false, loading: TabLoader });
 const SecurityModal = dynamic(() => import("./SecurityModal").then((m) => m.SecurityModal), { ssr: false });
 const DMFloatPopup = dynamic(() => import("./DMFloatPopup").then((m) => m.DMFloatPopup), { ssr: false });
 const WorkspaceSideChat = dynamic(() => import("./WorkspaceSideChat").then((m) => m.WorkspaceSideChat), { ssr: false });
@@ -306,6 +352,10 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     kind: "redirect" | "error";
     text: string;
   } | null>(null);
+  const wsNetLoadedRef = useRef(false);
+  const groupLoadSeqRef = useRef(0);
+  const openPageSeqRef = useRef(0);
+  const loadGroupDataRef = useRef<(groupId: string, preferredPageId?: string) => Promise<void>>(async () => {});
 
   async function loadWorkspace() {
     setWorkspaceError("");
@@ -318,6 +368,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
         api.getWorkspaceState().catch(() => ({ state: null as UserWorkspaceStateDTO | null, cache: "err" })),
         api.getOrganization().catch(() => ({ has_organization: true, organization: null as OrganizationDTO | null, smtp_configured: false })),
       ]);
+      wsNetLoadedRef.current = true;
       setGroups(wgRes.work_groups);
       setPermCatalog(wgRes.permission_catalog);
       setAllUsers(uRes.users);
@@ -329,6 +380,17 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       if (dmRes.online_user_ids && dmRes.online_user_ids.length > 0) {
         setOnlineUserIds(new Set(dmRes.online_user_ids));
       }
+
+      setFastCache(`ws:${user.id}`, {
+        groups: wgRes.work_groups,
+        permCatalog: wgRes.permission_catalog,
+        users: uRes.users,
+        notifications: nRes.notifications,
+        dms: dmRes.dms,
+        organization: orgRes.organization,
+        hasOrganization: orgRes.has_organization,
+        smtpConfigured: orgRes.smtp_configured,
+      });
 
       const saved = stRes.state;
       if (saved && !stateHydratedRef.current) {
@@ -384,6 +446,45 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
 
   async function loadGroupData(groupId: string, preferredPageId?: string) {
     if (!groupId) return;
+    const seq = ++groupLoadSeqRef.current;
+
+    type CachedGroupSnap = {
+      pages: PageDTO[];
+      tasks: TaskDTO[];
+      roles: RoleDTO[];
+      members: MemberDTO[];
+      channels: ChannelDTO[];
+    };
+
+    const applyCachedSnap = (snap: CachedGroupSnap) => {
+      if (groupLoadSeqRef.current !== seq) return;
+      setPages(snap.pages);
+      setTasks(snap.tasks);
+      setGroupRoles(snap.roles);
+      setGroupMembers(snap.members);
+      setGroupChannels(snap.channels);
+      const cachedTargetPageId =
+        preferredPageId ||
+        (preferredPageIdRef.current && snap.pages.some((p) => p.id === preferredPageIdRef.current)
+          ? preferredPageIdRef.current
+          : snap.pages[0]?.id);
+      if (cachedTargetPageId) {
+        const cachedPage = getFastCacheSync<PageDTO>(`page:${user.id}:${cachedTargetPageId}`);
+        if (cachedPage) setActivePage(cachedPage);
+      }
+    };
+
+    const syncSnap = getFastCacheSync<CachedGroupSnap>(`grp:${user.id}:${groupId}`);
+    if (syncSnap) {
+      applyCachedSnap(syncSnap);
+    } else {
+      void getFastCache<CachedGroupSnap>(`grp:${user.id}:${groupId}`).then((asyncSnap) => {
+        if (asyncSnap && groupLoadSeqRef.current === seq) {
+          applyCachedSnap(asyncSnap);
+        }
+      });
+    }
+
     const [pRes, tRes, rRes, mRes, chRes] = await Promise.allSettled([
       api.listPages(groupId),
       api.listTasks(groupId),
@@ -391,28 +492,54 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       api.listMembers(groupId),
       api.listChannels(groupId),
     ]);
+    if (groupLoadSeqRef.current !== seq) return;
+
     const loadedPages = pRes.status === "fulfilled" ? pRes.value.pages : [];
     const loadedTasks = tRes.status === "fulfilled" ? tRes.value.tasks : [];
+    const loadedRoles = rRes.status === "fulfilled" ? rRes.value.roles : [];
+    const loadedMembers = mRes.status === "fulfilled" ? mRes.value.members : [];
+    const loadedChannels = chRes.status === "fulfilled" ? chRes.value.channels : [];
     setPages(loadedPages);
     setTasks(loadedTasks);
-    setGroupRoles(rRes.status === "fulfilled" ? rRes.value.roles : []);
-    setGroupMembers(mRes.status === "fulfilled" ? mRes.value.members : []);
-    setGroupChannels(chRes.status === "fulfilled" ? chRes.value.channels : []);
+    setGroupRoles(loadedRoles);
+    setGroupMembers(loadedMembers);
+    setGroupChannels(loadedChannels);
     if (chRes.status === "fulfilled" && chRes.value.online_user_ids?.length > 0) {
       setOnlineUserIds(new Set(chRes.value.online_user_ids));
     }
-    const targetPageId = preferredPageId || (preferredPageIdRef.current && loadedPages.some((p) => p.id === preferredPageIdRef.current) ? preferredPageIdRef.current : loadedPages[0]?.id);
+
+    setFastCache(`grp:${user.id}:${groupId}`, {
+      pages: loadedPages,
+      tasks: loadedTasks,
+      roles: loadedRoles,
+      members: loadedMembers,
+      channels: loadedChannels,
+    });
+
+    const targetPageId =
+      preferredPageId ||
+      (preferredPageIdRef.current && loadedPages.some((p) => p.id === preferredPageIdRef.current)
+        ? preferredPageIdRef.current
+        : loadedPages[0]?.id);
     if (targetPageId) {
+      const cachedPage = await getFastCache<PageDTO>(`page:${user.id}:${targetPageId}`);
+      if (cachedPage && groupLoadSeqRef.current === seq) {
+        setActivePage(cachedPage);
+      }
       try {
         const full = await api.getPage(groupId, targetPageId);
-        setActivePage(full.page);
+        if (groupLoadSeqRef.current === seq) {
+          setActivePage(full.page);
+        }
+        setFastCache(`page:${user.id}:${full.page.id}`, full.page);
       } catch {
-        setActivePage(null);
+        if (!cachedPage && groupLoadSeqRef.current === seq) setActivePage(null);
       }
     } else {
       setActivePage(null);
     }
   }
+  loadGroupDataRef.current = loadGroupData;
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -471,7 +598,34 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       window.addEventListener("offline", handleOffline);
     }
 
+    type CachedWorkspaceSnap = {
+      groups: WorkGroupSummary[];
+      permCatalog: PermissionDef[];
+      users: UserSummary[];
+      notifications: NotificationDTO[];
+      dms: ChannelDTO[];
+      organization: OrganizationDTO | null;
+      hasOrganization: boolean;
+      smtpConfigured: boolean;
+    };
+
+    void getFastCache<CachedWorkspaceSnap>(`ws:${user.id}`).then((cached) => {
+      if (!cached || wsNetLoadedRef.current) return;
+      setGroups(cached.groups);
+      setPermCatalog(cached.permCatalog);
+      setAllUsers(cached.users);
+      setNotifications(cached.notifications);
+      setDms(cached.dms);
+      setOrganization(cached.organization);
+      setHasOrganization(cached.hasOrganization);
+      setSmtpConfigured(cached.smtpConfigured);
+      if (cached.groups.length > 0) {
+        setWorkspaceLoading(false);
+      }
+    });
+
     loadWorkspace().catch(() => {});
+    prefetchWorkspaceModules();
     // Fallback poll every 2 minutes; real-time reminders & mentions arrive immediately via WebSocket.
     const timer = setInterval(() => {
       api.listNotifications().then((r) => setNotifications(r.notifications)).catch(() => {});
@@ -765,7 +919,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       setMediaTaskFilter("");
       setPreviewRoleId(null);
       setDocCreateModal((prev) => (prev.open ? { ...prev, open: false } : prev));
-      loadGroupData(activeGroupId).catch(() => {});
+      loadGroupDataRef.current(activeGroupId).catch(() => {});
     }
   }, [activeGroupId]);
 
@@ -1060,10 +1214,28 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
 
   async function openPage(pageId: string) {
     if (!activeGroupId) return;
-    const res = await api.getPage(activeGroupId, pageId);
-    setActivePage(res.page);
+    const seq = ++openPageSeqRef.current;
     setTab("doc");
     setMobileMenuOpen(false);
+    const syncCached = getFastCacheSync<PageDTO>(`page:${user.id}:${pageId}`);
+    if (syncCached) {
+      setActivePage(syncCached);
+    } else {
+      void getFastCache<PageDTO>(`page:${user.id}:${pageId}`).then((asyncCached) => {
+        if (asyncCached && openPageSeqRef.current === seq) {
+          setActivePage(asyncCached);
+        }
+      });
+    }
+    try {
+      const res = await api.getPage(activeGroupId, pageId);
+      setFastCache(`page:${user.id}:${res.page.id}`, res.page);
+      if (openPageSeqRef.current === seq) {
+        setActivePage(res.page);
+      }
+    } catch {
+      // keep cached copy if offline
+    }
   }
 
   function openDocCreateModal(
@@ -1091,6 +1263,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     });
     setPages((prev) => [res.page, ...prev]);
     setActivePage(res.page);
+    setFastCache(`page:${user.id}:${res.page.id}`, res.page);
     setTab("doc");
     setMobileMenuOpen(false);
   }
@@ -2453,7 +2626,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           </div>
         )}
         {/* Mobile PWA Top Header */}
-        <div className="md:hidden px-3 py-2 ow-safe-top border-b border-zinc-800/80 bg-zinc-900/75 backdrop-blur flex items-center justify-between gap-2 shrink-0">
+        <div className="md:hidden px-3 py-2 ow-safe-top border-b border-zinc-800/80 bg-[#0d0d11] flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -2711,6 +2884,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     }}
                     onUpdated={(updated) => {
                       setActivePage(updated);
+                      setFastCache(`page:${user.id}:${updated.id}`, updated);
                       setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
                     }}
                     onTrashed={(trashedId) => {
@@ -2747,6 +2921,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     }}
                     onUpdated={(updated) => {
                       setActivePage(updated);
+                      setFastCache(`page:${user.id}:${updated.id}`, updated);
                       setPages((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
                     }}
                     onTrashed={(trashedId) => {
@@ -2923,7 +3098,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
         {/* Native Mobile App Bottom Navigation Bar */}
         <nav
           aria-label="Mobile Navigation"
-          className="md:hidden shrink-0 border-t border-zinc-800/90 bg-zinc-950/95 backdrop-blur ow-safe-bottom px-1.5 pt-1 pb-1.5 grid grid-cols-5 gap-1"
+          className="md:hidden shrink-0 border-t border-zinc-800/90 bg-[#09090c] ow-safe-bottom px-1.5 pt-1 pb-1.5 grid grid-cols-5 gap-1"
         >
           <button
             type="button"

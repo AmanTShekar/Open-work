@@ -13,6 +13,7 @@ import { AuthView } from "@/components/AuthView";
 import { OpenWorkStatusScreen } from "@/components/OpenWorkStatusScreen";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { isChunkLoadError, purgeCachesAndReload, recoverFromChunkError } from "@/lib/chunkRecovery";
+import { clearAllFastCache } from "@/lib/fastCache";
 
 export default function HomePage() {
   const [loading, setLoading] = useState(true);
@@ -85,6 +86,7 @@ export default function HomePage() {
 
   useEffect(() => {
     return subscribeSessionExpired(() => {
+      clearAllFastCache();
       setUser(null);
       setSessionExpired(true);
     });
@@ -100,6 +102,7 @@ export default function HomePage() {
   }, [sessionExpired]);
 
   async function handleLogout() {
+    clearAllFastCache();
     try {
       await api.logout();
     } finally {

@@ -44,6 +44,7 @@ import {
 import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { SplitResizeHandle } from "./SplitResizeHandle";
 import { api } from "@/lib/api";
+import { applyTaskOptimisticPatches, omitTaskPatch } from "@/lib/fastCache";
 import {
   filterNotionTasks,
   getVisibleTaskTags,
@@ -114,7 +115,7 @@ const PRIORITY_BADGE: Record<TaskPriority, string> = {
 export function TaskHub({
   groupId,
   mode = "notion",
-  tasks,
+  tasks: serverTasks,
   users,
   canManage,
   focusIssueRequest = null,
@@ -123,6 +124,31 @@ export function TaskHub({
   onOpenDoc,
   onOpenTaskMedia,
 }: TaskHubProps) {
+  const [optimisticPatches, setOptimisticPatches] = useState<Record<string, Partial<TaskDTO>>>({});
+  const settledTaskIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    setOptimisticPatches({});
+    settledTaskIdsRef.current.clear();
+  }, [groupId]);
+
+  useEffect(() => {
+    if (settledTaskIdsRef.current.size === 0) return;
+    setOptimisticPatches((prev) => {
+      let next = prev;
+      for (const tid of settledTaskIdsRef.current) {
+        next = omitTaskPatch(next, tid);
+      }
+      settledTaskIdsRef.current.clear();
+      return next;
+    });
+  }, [serverTasks]);
+
+  const tasks = useMemo(
+    () => applyTaskOptimisticPatches(serverTasks, optimisticPatches),
+    [serverTasks, optimisticPatches]
+  );
+
   const [notionView, setNotionView] = useState<"notion" | "deadlines">("notion");
   const [jiraView, setJiraView] = useState<"kanban" | "backlog" | "list">("kanban");
   const [notionStatusFilter, setNotionStatusFilter] = useState<"" | TaskStatus>("");
@@ -393,23 +419,35 @@ export function TaskHub({
 
   async function moveStatus(taskId: string, nextStatus: TaskStatus) {
     setError("");
+    setOptimisticPatches((prev) => ({
+      ...prev,
+      [taskId]: { ...prev[taskId], status: nextStatus },
+    }));
     try {
       await api.updateTask(groupId, taskId, { status: nextStatus });
+      settledTaskIdsRef.current.add(taskId);
       refreshAll();
     } catch (ex) {
+      setOptimisticPatches((prev) => omitTaskPatch(prev, taskId));
       setError(ex instanceof Error ? ex.message : "Failed to update status");
     }
   }
 
   async function assignToSprint(taskId: string, targetSprintId: string) {
     setError("");
+    setOptimisticPatches((prev) => ({
+      ...prev,
+      [taskId]: { ...prev[taskId], sprint_id: targetSprintId || null },
+    }));
     try {
       await api.updateTask(groupId, taskId, {
         sprint_id: targetSprintId || null,
         clear_sprint_id: !targetSprintId,
       });
+      settledTaskIdsRef.current.add(taskId);
       refreshAll();
     } catch (ex) {
+      setOptimisticPatches((prev) => omitTaskPatch(prev, taskId));
       setError(ex instanceof Error ? ex.message : "Failed to move issue to sprint");
     }
   }
@@ -511,10 +549,22 @@ export function TaskHub({
     }
   ) {
     setError("");
+    const optimisticPatch: Partial<TaskDTO> = {};
+    if (patch.status !== undefined) optimisticPatch.status = patch.status;
+    if (patch.priority !== undefined) optimisticPatch.priority = patch.priority;
+    if (patch.has_assignees && patch.assignee_ids) optimisticPatch.assignee_ids = patch.assignee_ids;
+    if (patch.clear_due_at) optimisticPatch.due_at = null;
+    else if (patch.due_at !== undefined) optimisticPatch.due_at = patch.due_at;
+    setOptimisticPatches((prev) => ({
+      ...prev,
+      [taskId]: { ...prev[taskId], ...optimisticPatch },
+    }));
     try {
       await api.updateTask(groupId, taskId, patch);
+      settledTaskIdsRef.current.add(taskId);
       refreshAll();
     } catch (ex) {
+      setOptimisticPatches((prev) => omitTaskPatch(prev, taskId));
       setError(ex instanceof Error ? ex.message : "Failed to update task");
     }
   }

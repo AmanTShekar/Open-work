@@ -56,6 +56,15 @@ import {
   X,
 } from "lucide-react";
 import { api, uploadAssetFile } from "@/lib/api";
+import {
+  capCachedMessages,
+  getFastCache,
+  getFastCacheSync,
+  markOptimisticMessageState,
+  reconcileServerMessage,
+  setFastCache,
+  upsertOptimisticMessage,
+} from "@/lib/fastCache";
 import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { isNotionTaskItem } from "@/lib/notionTasks";
 import { SplitResizeHandle } from "./SplitResizeHandle";
@@ -438,12 +447,15 @@ export function ChatHub({
   const msgRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const voicePreviewCloseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingJumpRef = useRef<{ channelId?: string; messageId: string } | null>(null);
+  const channelLoadSeqRef = useRef(0);
+  const activeChannelIdRef = useRef("");
 
   const [channels, setChannels] = useState<ChannelDTO[]>([]);
   const [dms, setDms] = useState<ChannelDTO[]>([]);
   const [dmReadReceiptsByChannel, setDmReadReceiptsByChannel] = useState<Record<string, Record<string, string>>>({});
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [activeChannelId, setActiveChannelId] = useState<string>("");
+  activeChannelIdRef.current = activeChannelId;
   const [messages, setMessages] = useState<MessageDTO[]>([]);
   const [hasMoreOlder, setHasMoreOlder] = useState(false);
 
@@ -706,44 +718,93 @@ export function ChatHub({
 
   useEffect(() => {
     if (!activeChannelId) return;
-    wsEvents.subscribe(activeChannelId);
+    const targetChId = activeChannelId;
+    const seq = ++channelLoadSeqRef.current;
+    wsEvents.subscribe(targetChId);
     setThreadParent(null);
     setSidePanel((prev) => (prev === "thread" ? "none" : prev));
-    const currentCh = [...channels, ...dms].find((c) => c.id === activeChannelId);
+    const currentCh = [...channels, ...dms].find((c) => c.id === targetChId);
     if (currentCh) {
       onActiveChannelChange?.(currentCh);
     }
+
+    type CachedChannelSnap = {
+      messages: MessageDTO[];
+      pinnedMessages: MessageDTO[];
+    };
+
+    const syncSnap = getFastCacheSync<CachedChannelSnap>(`ch:${currentUser.id}:${targetChId}`);
+    if (syncSnap) {
+      setMessages(syncSnap.messages);
+      setPinnedMessages(syncSnap.pinnedMessages);
+      setHasMoreOlder(syncSnap.messages.length >= 100);
+      if (!pendingJumpRef.current) {
+        setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "auto" }), 0);
+      }
+    } else {
+      setMessages([]);
+      setPinnedMessages([]);
+      void getFastCache<CachedChannelSnap>(`ch:${currentUser.id}:${targetChId}`).then((asyncSnap) => {
+        if (!asyncSnap || channelLoadSeqRef.current !== seq) return;
+        setMessages(asyncSnap.messages);
+        setPinnedMessages(asyncSnap.pinnedMessages);
+        setHasMoreOlder(asyncSnap.messages.length >= 100);
+        if (!pendingJumpRef.current) {
+          setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "auto" }), 0);
+        }
+      });
+    }
+
     const isTabVisible = typeof document === "undefined" || document.visibilityState === "visible";
     if (isTabVisible) {
-      api.markChannelRead(activeChannelId).catch(() => {});
+      api.markChannelRead(targetChId).catch(() => {});
       setDms((prev) => {
-        const target = prev.find((d) => d.id === activeChannelId);
+        const target = prev.find((d) => d.id === targetChId);
         if (!target || !target.unread_count) return prev;
-        const next = prev.map((d) => (d.id === activeChannelId ? { ...d, unread_count: 0 } : d));
+        const next = prev.map((d) => (d.id === targetChId ? { ...d, unread_count: 0 } : d));
         onDMsUpdated?.(next);
         return next;
       });
     }
-    api
-      .listMessages(activeChannelId)
-      .then((res) => {
-        setMessages(res.messages);
-        setHasMoreOlder(res.messages.length >= 100);
-        if (res.read_receipts && res.read_receipts.length > 0) {
+
+    Promise.allSettled([
+      api.listMessages(targetChId),
+      api.listMessages(targetChId, { pinned: true }),
+    ]).then(([msgRes, pinRes]) => {
+      if (msgRes.status === "fulfilled") {
+        const fetched = msgRes.value.messages;
+        const pinned = pinRes.status === "fulfilled" ? pinRes.value.messages : (syncSnap?.pinnedMessages || []);
+        setFastCache(`ch:${currentUser.id}:${targetChId}`, {
+          messages: capCachedMessages(fetched),
+          pinnedMessages: capCachedMessages(pinned, 50),
+        });
+        if (channelLoadSeqRef.current !== seq) return;
+        setMessages((prev) => {
+          const pendingOpts = prev.filter((m) => m.channel_id === targetChId && m.id.startsWith("__opt__"));
+          return pendingOpts.reduce((acc, opt) => {
+            const matched = fetched.some(
+              (f) => f.metadata?.client_nonce && f.metadata.client_nonce === opt.metadata?.client_nonce
+            );
+            return matched ? acc : [...acc, opt];
+          }, fetched);
+        });
+        setHasMoreOlder(fetched.length >= 100);
+        if (pinRes.status === "fulfilled") {
+          setPinnedMessages(pinRes.value.messages);
+        }
+        if (msgRes.value.read_receipts && msgRes.value.read_receipts.length > 0) {
           setDmReadReceiptsByChannel((prev) => ({
             ...prev,
-            [activeChannelId]: mergeReadReceiptsIntoMap(prev[activeChannelId], res.read_receipts, currentUser.id),
+            [targetChId]: mergeReadReceiptsIntoMap(prev[targetChId], msgRes.value.read_receipts, currentUser.id),
           }));
         }
-        if (!pendingJumpRef.current) {
-          setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
+        if (!pendingJumpRef.current && !syncSnap) {
+          setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "auto" }), 20);
         }
-      })
-      .catch((e) => setError(e instanceof Error ? e.message : "Failed to load messages"));
-    api
-      .listMessages(activeChannelId, { pinned: true })
-      .then((res) => setPinnedMessages(res.messages))
-      .catch(() => {});
+      } else if (channelLoadSeqRef.current === seq) {
+        setError(msgRes.reason instanceof Error ? msgRes.reason.message : "Failed to load messages");
+      }
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeChannelId]);
 
@@ -1020,11 +1081,18 @@ export function ChatHub({
             setThreadReplies((prev) => (prev.some((r) => r.id === msg.id) ? prev : [...prev, msg]));
           }
         } else {
-          setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+          setMessages((prev) => {
+            const next = reconcileServerMessage(prev, msg);
+            setFastCache(`ch:${currentUser.id}:${activeChannelId}`, {
+              messages: capCachedMessages(next),
+              pinnedMessages: capCachedMessages(pinnedMessages, 50),
+            });
+            return next;
+          });
           if (msg.is_pinned) {
             setPinnedMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [msg, ...prev]));
           }
-          setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 40);
+          setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 30);
         }
       } else if (ev.type === "message.updated" && ev.payload) {
         const p = ev.payload as { id: string; body: string; edited_at: string };
@@ -1295,6 +1363,7 @@ export function ChatHub({
     if (!activeChannelId) return;
     if (!draft.trim() && pendingAttachments.length === 0) return;
 
+    const targetChannelId = activeChannelId;
     const attachments = [...pendingAttachments];
     const summaryFallback = attachments
       .map((a) =>
@@ -1309,6 +1378,11 @@ export function ChatHub({
     const body = draft.trim() || summaryFallback;
     const isShare = attachments.length > 0;
     const primary = attachments[0];
+    const clientNonce =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `n-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
     const meta: Record<string, unknown> = isShare
       ? {
           share_type: primary.share_type,
@@ -1324,28 +1398,61 @@ export function ChatHub({
           doc_type: primary.doc_type || "",
           icon: primary.icon || "",
           attachments,
+          client_nonce: clientNonce,
         }
-      : {};
+      : { client_nonce: clientNonce };
+
+    const tempId = `__opt__${clientNonce}`;
+    const shouldPin = pinOnSend;
+    const optimisticMsg: MessageDTO = {
+      id: tempId,
+      channel_id: targetChannelId,
+      author_id: currentUser.id,
+      author_username: currentUser.username,
+      author_name: currentUser.display_name,
+      parent_message_id: null,
+      kind: isShare ? "asset_share" : "text",
+      body,
+      metadata: { ...meta, _optimistic_state: "sending" },
+      reply_count: 0,
+      reactions: [],
+      is_pinned: shouldPin,
+      edited_at: null,
+      created_at: new Date().toISOString(),
+    };
 
     setDraft("");
     setPendingAttachments([]);
     setMentionFilter(null);
     setHashTagFilter(null);
-    const shouldPin = pinOnSend;
     setPinOnSend(false);
-    wsEvents.stopTyping?.(activeChannelId);
+    setError("");
+    wsEvents.stopTyping?.(targetChannelId);
+    setMessages((prev) => upsertOptimisticMessage(prev, optimisticMsg));
+    setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 10);
 
     try {
-      await api.sendMessage(activeChannelId, {
+      const res = await api.sendMessage(targetChannelId, {
         body,
         kind: isShare ? "asset_share" : "text",
         metadata: meta,
         pin: shouldPin,
       });
+      if (activeChannelIdRef.current === targetChannelId && res?.message) {
+        setMessages((prev) => {
+          const next = reconcileServerMessage(prev, res.message);
+          setFastCache(`ch:${currentUser.id}:${targetChannelId}`, {
+            messages: capCachedMessages(next),
+            pinnedMessages: capCachedMessages(pinnedMessages, 50),
+          });
+          return next;
+        });
+      }
     } catch (err) {
-      setDraft(body);
-      setPendingAttachments(attachments);
-      setPinOnSend(shouldPin);
+      if (activeChannelIdRef.current === targetChannelId) {
+        setMessages((prev) => markOptimisticMessageState(prev, tempId, "failed"));
+      }
+      setDraft((cur) => cur || body);
       setError(err instanceof Error ? err.message : "Failed to send message");
     }
   }
@@ -3036,7 +3143,7 @@ export function ChatHub({
                     ref={(el) => {
                       msgRefs.current[m.id] = el;
                     }}
-                    className={`group flex flex-col ${isMine ? "items-end" : "items-start"} ${
+                    className={`ow-virtual-msg group flex flex-col ${isMine ? "items-end" : "items-start"} ${
                       showHeader ? "mt-3" : "mt-0.5"
                     }`}
                   >
@@ -3068,7 +3175,7 @@ export function ChatHub({
                         )
                       )}
 
-                      {isMine && hoverActions}
+                      {isMine && !m.id.startsWith("__opt__") && hoverActions}
 
                       <div
                         className={`relative rounded-2xl px-3.5 py-2 border transition min-w-[110px] ${
@@ -3173,9 +3280,17 @@ export function ChatHub({
                                 }`}
                                 title={new Date(m.created_at).toLocaleString()}
                               >
-                                {m.edited_at && <span>edited</span>}
-                                <span>{formatMessageTime(m.created_at)}</span>
-                                {isMine && isDMChannel && (
+                                {m.metadata?._optimistic_state === "sending" ? (
+                                  <span className="italic opacity-75">sending...</span>
+                                ) : m.metadata?._optimistic_state === "failed" ? (
+                                  <span className="text-red-300 font-medium">failed to send</span>
+                                ) : (
+                                  <>
+                                    {m.edited_at && <span>edited</span>}
+                                    <span>{formatMessageTime(m.created_at)}</span>
+                                  </>
+                                )}
+                                {isMine && isDMChannel && !m.id.startsWith("__opt__") && (
                                   <span
                                     title={
                                       isSeen

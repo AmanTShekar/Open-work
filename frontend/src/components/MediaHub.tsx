@@ -882,7 +882,7 @@ export function MediaHub({
             return (
               <article
                 key={a.id}
-                className="group/card rounded-2xl border border-zinc-800/90 bg-[#0d0d11] overflow-hidden flex flex-col hover:border-zinc-600/90 shadow-lg shadow-black/25 transition"
+                className="ow-virtual-card group/card rounded-2xl border border-zinc-800/90 bg-[#0d0d11] overflow-hidden flex flex-col hover:border-zinc-600/90 shadow-lg shadow-black/25 transition"
               >
                 <button
                   type="button"
@@ -897,6 +897,8 @@ export function MediaHub({
                       <img
                         src={a.preview_url}
                         alt={a.file_name}
+                        loading="lazy"
+                        decoding="async"
                         onLoad={() => setLoadedThumbIds((prev) => (prev[a.id] ? prev : { ...prev, [a.id]: true }))}
                         onError={() => setLoadedThumbIds((prev) => (prev[a.id] ? prev : { ...prev, [a.id]: true }))}
                         className={`w-full h-full object-cover group-hover/card:scale-[1.03] transition-all duration-300 ${
