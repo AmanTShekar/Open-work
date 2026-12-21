@@ -1530,9 +1530,9 @@ export function VoiceRoomPanel({
           <div
             role="dialog"
             aria-label="Voice, Mic and Sound Settings"
-            className={`absolute right-0 ${
-              align === "up" ? "bottom-12" : "top-12"
-            } z-[70] w-[376px] sm:w-[416px] max-w-[calc(100vw-1.5rem)] max-h-[min(75vh,620px)] flex flex-col overflow-hidden rounded-2xl border border-zinc-700/90 bg-zinc-950/98 shadow-2xl text-xs backdrop-blur-xl`}
+            className={`${
+              align === "up" ? "max-sm:bottom-24 bottom-12" : "max-sm:top-20 top-12"
+            } max-sm:fixed max-sm:inset-x-3 max-sm:w-auto sm:absolute sm:right-0 z-[70] sm:w-[416px] max-w-[calc(100vw-1.5rem)] max-h-[min(75dvh,620px)] flex flex-col overflow-hidden rounded-2xl border border-zinc-700/90 bg-zinc-950/98 shadow-2xl text-xs backdrop-blur-xl`}
           >
             {/* Header */}
             <div className="shrink-0 flex items-center justify-between gap-2 border-b border-zinc-800/90 bg-zinc-900/75 px-4 py-3">

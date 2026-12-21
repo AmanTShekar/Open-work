@@ -28,6 +28,7 @@ import {
   type UserSummary,
 } from "@/lib/types";
 import { CustomSelect } from "./CustomSelect";
+import { AppInstallModal, AppInstallTrigger } from "./AppInstallPrompt";
 import { OpenWorkLogo } from "./OpenWorkLogo";
 import { PasswordInput } from "./PasswordInput";
 import { RoleBadge } from "./IdentityBadges";
@@ -49,6 +50,7 @@ const ROLE_PERM_PRESETS = {
 
 export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthViewProps) {
   const [bootstrap, setBootstrap] = useState<AuthBootstrapResponse | null>(null);
+  const [showInstallModal, setShowInstallModal] = useState(false);
   const [mode, setMode] = useState<"login" | "setup" | "join" | "2fa" | "setup_done" | "forgot">("login");
 
   // Forgot password & email check state
@@ -1382,7 +1384,13 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
             </button>
           </form>
         )}
+
+        <div className="mt-6 pt-4 border-t border-zinc-800/75 flex items-center justify-between gap-2">
+          <span className="text-[11px] text-zinc-400">Use as a standalone mobile or desktop app</span>
+          <AppInstallTrigger onOpenGuide={() => setShowInstallModal(true)} variant="compact" />
+        </div>
       </div>
+      <AppInstallModal open={showInstallModal} onClose={() => setShowInstallModal(false)} />
     </div>
   );
 }

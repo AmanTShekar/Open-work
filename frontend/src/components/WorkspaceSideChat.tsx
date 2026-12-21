@@ -173,7 +173,7 @@ export function WorkspaceSideChat({
   return (
     <div
       style={{ "--ow-sidechat-w": `${sideResize.width}px` } as React.CSSProperties}
-      className="flex shrink-0 h-full w-80 md:w-[var(--ow-sidechat-w)]"
+      className="fixed inset-0 z-[55] flex w-full bg-[#0c0c10] ow-safe-top ow-safe-bottom md:static md:z-auto md:shrink-0 md:h-full md:w-[var(--ow-sidechat-w)] md:bg-transparent md:pt-0 md:pb-0"
     >
       <SplitResizeHandle
         onPointerDown={sideResize.startResize}
@@ -183,7 +183,7 @@ export function WorkspaceSideChat({
       />
       <aside
         aria-label="Side Channel Chat"
-        className={`flex-1 min-w-0 border-l border-zinc-800/80 bg-[#0c0c10] flex flex-col h-full ${
+        className={`flex-1 min-w-0 md:border-l border-zinc-800/80 bg-[#0c0c10] flex flex-col h-full ${
           sideResize.isResizing ? "" : "transition-all duration-200"
         }`}
       >

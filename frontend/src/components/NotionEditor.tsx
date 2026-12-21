@@ -227,7 +227,7 @@ export function NotionEditor({
     },
     editorProps: {
       attributes: {
-        class: "prose prose-invert prose-zinc max-w-none min-h-[calc(100dvh-290px)] focus:outline-none py-3 text-[15.5px] leading-[1.75]",
+        class: "prose prose-invert prose-zinc max-w-none min-h-[240px] sm:min-h-[calc(100dvh-290px)] focus:outline-none py-3 text-[15.5px] leading-[1.75]",
       },
       handleKeyDown: (_view, event) => {
         if (event.key === "/") {
@@ -777,8 +777,8 @@ export function NotionEditor({
 
       {/* Word-Style Formatting Ribbon */}
       {canEdit && editor && (
-        <div className="shrink-0 relative flex flex-wrap items-center justify-between gap-2 px-4 sm:px-6 py-1.5 border-b border-zinc-800/80 bg-[#0f0f15] text-zinc-300">
-          <div className="flex flex-wrap items-center gap-1">
+        <div className="shrink-0 relative flex flex-nowrap items-center justify-between gap-2 px-3 sm:px-6 py-1.5 border-b border-zinc-800/80 bg-[#0f0f15] text-zinc-300">
+          <div className="flex-1 min-w-0 flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1">
             {/* History */}
             <button
               type="button"
@@ -1574,7 +1574,7 @@ export function TrashPagesView({ groupId, onRestored }: TrashDrawerProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 sm:flex-none min-w-[220px]">
+          <div className="relative w-full sm:w-auto sm:flex-none sm:min-w-[220px]">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"

@@ -50,6 +50,7 @@ import {
   mergePresenceSettings,
 } from "@/lib/presenceEngine";
 import { ActiveMembersList } from "./ActiveMembersList";
+import { AppInstallModal, AppInstallTrigger } from "./AppInstallPrompt";
 import { CustomSelect } from "./CustomSelect";
 import { DocCreateModal, type DocCreateRequest } from "./DocCreateModal";
 import { RoleBadge, RoleIdentityIcon } from "./IdentityBadges";
@@ -240,7 +241,22 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
 
   const [showNotifications, setShowNotifications] = useState(false);
   const [browserPushPerm, setBrowserPushPerm] = useState<string>("default");
+  const [showInstallModal, setShowInstallModal] = useState(false);
   const [showSecurity, setShowSecurity] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const viewParam = params.get("view");
+    if (!viewParam) return;
+    if (viewParam === "chat") setTab("chat");
+    else if (viewParam === "tasks") setTab("tasks");
+    else if (viewParam === "docs") setTab("doc");
+    params.delete("view");
+    const nextSearch = params.toString();
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+    window.history.replaceState({}, "", nextUrl);
+  }, []);
   const [securityModalTab, setSecurityModalTab] = useState<"profile" | "appearance" | "editor" | "security">("profile");
   const [showStatusPopover, setShowStatusPopover] = useState(false);
   const [showActiveRosterPopover, setShowActiveRosterPopover] = useState(false);
@@ -1370,43 +1386,6 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
             >
               <X className="w-4 h-4" />
             </button>
-
-            {showNotifications && (
-              <div className="absolute left-0 top-11 z-40 w-80 rounded-2xl border border-zinc-700/90 bg-zinc-900 shadow-2xl p-3.5 space-y-2.5">
-                <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
-                  <span className="text-xs font-semibold text-white">Inbox &amp; Reminders</span>
-                  <div className="flex items-center gap-2">
-                    {browserPushPerm === "default" && (
-                      <button onClick={requestDesktopPush} className="text-[11px] text-amber-300 hover:underline">
-                        Enable Alerts
-                      </button>
-                    )}
-                    {unreadCount > 0 && (
-                      <button onClick={markAllRead} className="text-[11px] text-indigo-300 hover:underline">
-                        Mark all read
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div className="max-h-72 overflow-y-auto ow-scroll-gutter space-y-1.5">
-                  {notifications.length === 0 && <p className="text-xs text-zinc-400 py-4 text-center">No notifications yet.</p>}
-                  {notifications.map((n) => (
-                    <button
-                      key={n.id}
-                      onClick={() => handleNotificationClick(n)}
-                      className={`w-full text-left rounded-xl p-2.5 text-xs border transition ${
-                        n.read_at
-                          ? "border-zinc-800/70 bg-zinc-950/50 text-zinc-300 hover:bg-zinc-900"
-                          : "border-indigo-500/35 bg-indigo-500/10 text-zinc-100 hover:bg-indigo-500/20"
-                      }`}
-                    >
-                      <p className="font-semibold">{n.title}</p>
-                      <p className="text-[11px] text-zinc-300/85 mt-0.5">{n.body}</p>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>
         </div>
 
@@ -2185,6 +2164,14 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               />
             </button>
           </div>
+          <div className={`px-3 pt-1.5 ${collapsedSidebar ? "md:hidden" : ""}`}>
+            <AppInstallTrigger variant="row" onOpenGuide={() => setShowInstallModal(true)} />
+          </div>
+          {collapsedSidebar && (
+            <div className="hidden md:flex justify-center px-2 pt-1.5">
+              <AppInstallTrigger variant="icon" onOpenGuide={() => setShowInstallModal(true)} />
+            </div>
+          )}
           {showStatusPopover && (
             <QuickStatusPopover
               user={user}
@@ -2466,7 +2453,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           </div>
         )}
         {/* Mobile PWA Top Header */}
-        <div className="md:hidden px-3 py-2 border-b border-zinc-800/80 bg-zinc-900/75 backdrop-blur flex items-center justify-between gap-2 shrink-0">
+        <div className="md:hidden px-3 py-2 ow-safe-top border-b border-zinc-800/80 bg-zinc-900/75 backdrop-blur flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -2546,6 +2533,11 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
             >
               <Search className="w-4 h-4" />
             </button>
+            <AppInstallTrigger
+              variant="icon"
+              onOpenGuide={() => setShowInstallModal(true)}
+              className="border-0 bg-transparent min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800"
+            />
           </div>
         </div>
         <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
@@ -2927,6 +2919,132 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           />
         )}
         </div>
+
+        {/* Native Mobile App Bottom Navigation Bar */}
+        <nav
+          aria-label="Mobile Navigation"
+          className="md:hidden shrink-0 border-t border-zinc-800/90 bg-zinc-950/95 backdrop-blur ow-safe-bottom px-1.5 pt-1 pb-1.5 grid grid-cols-5 gap-1"
+        >
+          <button
+            type="button"
+            disabled={!activeGroup || !canViewGroup}
+            onClick={() => setTab("chat")}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-medium transition disabled:opacity-35 ${
+              tab === "chat" ? "bg-zinc-800/90 text-white" : "text-zinc-400 active:bg-zinc-900"
+            }`}
+          >
+            <MessageSquare className="w-4 h-4" />
+            <span>Chat</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!selectedChatChannelId && dms.length > 0) setSelectedChatChannelId(dms[0].id);
+              setTab("dm");
+            }}
+            className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-medium transition ${
+              tab === "dm" ? "bg-zinc-800/90 text-white" : "text-zinc-400 active:bg-zinc-900"
+            }`}
+          >
+            <span className="relative">
+              <MessageCircle className="w-4 h-4" />
+              {totalUnreadDMs > 0 && (
+                <span className="absolute -top-1.5 -right-2 min-w-[14px] h-[14px] px-0.5 rounded-full bg-indigo-500 text-[9px] font-bold text-white flex items-center justify-center">
+                  {totalUnreadDMs > 9 ? "9+" : totalUnreadDMs}
+                </span>
+              )}
+            </span>
+            <span>DMs</span>
+          </button>
+          <button
+            type="button"
+            disabled={!activeGroup || (!canViewJira && !canViewTasks)}
+            onClick={() => setTab(canViewJira ? "jira" : "tasks")}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-medium transition disabled:opacity-35 ${
+              tab === "jira" || tab === "tasks" ? "bg-zinc-800/90 text-white" : "text-zinc-400 active:bg-zinc-900"
+            }`}
+          >
+            <Kanban className="w-4 h-4" />
+            <span>{canViewJira ? "Board" : "Tasks"}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!activeGroup || !canViewDocs}
+            onClick={() => setTab("doc")}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-medium transition disabled:opacity-35 ${
+              tab === "doc" ? "bg-zinc-800/90 text-white" : "text-zinc-400 active:bg-zinc-900"
+            }`}
+          >
+            <FileText className="w-4 h-4" />
+            <span>Docs</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className={`flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-xl text-[10px] font-medium transition ${
+              mobileMenuOpen || ["media", "git", "automations", "roles", "trash", "admin"].includes(tab)
+                ? "text-white bg-zinc-900"
+                : "text-zinc-400 active:bg-zinc-900"
+            }`}
+          >
+            <Menu className="w-4 h-4" />
+            <span>More</span>
+          </button>
+        </nav>
+
+        {showNotifications && (
+          <div
+            className="fixed inset-0 z-[140]"
+            onMouseDown={(e) => {
+              if (e.target === e.currentTarget) setShowNotifications(false);
+            }}
+          >
+            <div className="fixed inset-x-3 top-[calc(3.5rem+env(safe-area-inset-top,0px))] md:inset-x-auto md:left-4 md:top-14 md:w-80 rounded-2xl border border-zinc-700/90 bg-zinc-900 shadow-2xl p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between border-b border-zinc-800 pb-2 gap-2">
+                <span className="text-xs font-semibold text-white">Inbox &amp; Reminders</span>
+                <div className="flex items-center gap-2">
+                  {browserPushPerm === "default" && (
+                    <button onClick={requestDesktopPush} className="text-[11px] text-amber-300 hover:underline">
+                      Enable Alerts
+                    </button>
+                  )}
+                  {unreadCount > 0 && (
+                    <button onClick={markAllRead} className="text-[11px] text-indigo-300 hover:underline">
+                      Mark all read
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowNotifications(false)}
+                    aria-label="Close notifications"
+                    className="p-1 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+              <div className="max-h-72 overflow-y-auto ow-scroll-gutter space-y-1.5">
+                {notifications.length === 0 && <p className="text-xs text-zinc-400 py-4 text-center">No notifications yet.</p>}
+                {notifications.map((n) => (
+                  <button
+                    key={n.id}
+                    onClick={() => handleNotificationClick(n)}
+                    className={`w-full text-left rounded-xl p-2.5 text-xs border transition ${
+                      n.read_at
+                        ? "border-zinc-800/70 bg-zinc-950/50 text-zinc-300 hover:bg-zinc-900"
+                        : "border-indigo-500/35 bg-indigo-500/10 text-zinc-100 hover:bg-indigo-500/20"
+                    }`}
+                  >
+                    <p className="font-semibold">{n.title}</p>
+                    <p className="text-[11px] text-zinc-300/85 mt-0.5">{n.body}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        <AppInstallModal open={showInstallModal} onClose={() => setShowInstallModal(false)} />
 
         {activeVoiceChannel && (
           <VoiceRoomPanel

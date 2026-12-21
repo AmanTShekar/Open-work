@@ -1700,8 +1700,8 @@ export function TaskHub({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 text-[13px] pt-2 border-t border-zinc-800/70">
-          <div className="relative flex-1 min-w-[220px]">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 text-[13px] pt-2 border-t border-zinc-800/70">
+          <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[220px]">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="search"
@@ -1723,7 +1723,7 @@ export function TaskHub({
                 { value: "", label: "All Statuses" },
                 ...COLUMNS.map((c) => ({ value: c.key, label: c.label })),
               ]}
-              className="min-w-[140px]"
+              className="flex-1 min-w-[calc(50%-0.25rem)] sm:flex-none sm:min-w-[140px]"
             />
           )}
 
@@ -1737,7 +1737,7 @@ export function TaskHub({
                 { value: "", label: "All Types" },
                 ...ISSUE_TYPE_META.map((it) => ({ value: it.type, label: it.label })),
               ]}
-              className="min-w-[130px]"
+              className="flex-1 min-w-[calc(50%-0.25rem)] sm:flex-none sm:min-w-[130px]"
             />
           )}
 
@@ -1753,7 +1753,7 @@ export function TaskHub({
               { value: "medium", label: "Medium", dotClass: "bg-sky-400" },
               { value: "low", label: "Low", dotClass: "bg-zinc-400" },
             ]}
-            className="min-w-[135px]"
+            className="flex-1 min-w-[calc(50%-0.25rem)] sm:flex-none sm:min-w-[135px]"
           />
 
           <CustomSelect
@@ -1771,7 +1771,7 @@ export function TaskHub({
                 description: u.display_name,
               })),
             ]}
-            className="min-w-[155px]"
+            className="flex-1 min-w-[calc(50%-0.25rem)] sm:flex-none sm:min-w-[155px]"
           />
 
           {mode === "jira" && epics.length > 0 && (
@@ -1789,7 +1789,7 @@ export function TaskHub({
                   badge: ep.code,
                 })),
               ]}
-              className="min-w-[145px]"
+              className="flex-1 min-w-[calc(50%-0.25rem)] sm:flex-none sm:min-w-[145px]"
             />
           )}
 
@@ -1804,7 +1804,7 @@ export function TaskHub({
                 { value: "epic", label: "Group by Epic" },
                 { value: "assignee", label: "Group by Assignee" },
               ]}
-              className="min-w-[155px]"
+              className="flex-1 min-w-[calc(50%-0.25rem)] sm:flex-none sm:min-w-[155px]"
             />
           )}
 

@@ -617,7 +617,7 @@ export function SpreadsheetEditor({
     >
       <div className="px-4 sm:px-6 pt-2.5 pb-1.5 border-b border-zinc-800/80 bg-[#0b0b0f]/95 backdrop-blur shrink-0 space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 flex-1 min-w-[200px]">
+          <div className="flex items-center gap-2.5 w-full sm:w-auto sm:flex-1 sm:min-w-[200px]">
             <div className="w-9 h-9 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shrink-0">
               <PageIcon icon={icon} docType="sheet" className="w-4 h-4" />
             </div>
@@ -755,7 +755,7 @@ export function SpreadsheetEditor({
         onKeyDown={() => {
           userInteractedRef.current = true;
         }}
-        className="w-full flex-1 min-h-[480px] bg-white text-zinc-900 relative overflow-hidden"
+        className="w-full flex-1 min-h-[340px] sm:min-h-[480px] bg-white text-zinc-900 relative overflow-hidden"
       >
         <div className="absolute inset-0">
           <Workbook

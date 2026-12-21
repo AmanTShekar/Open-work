@@ -572,7 +572,7 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
                 label: `${r.owner_name}/${r.name}`,
                 badge: `${r.is_private ? "Private" : "Open"} · ${r.my_permission}`,
               }))}
-              className="min-w-[230px]"
+              className="w-full sm:w-auto sm:min-w-[230px]"
             />
 
             {activeRepo && (
@@ -581,14 +581,15 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
                   navigator.clipboard.writeText(activeRepo.clone_http_url);
                   setInfoMsg(`Copied ${activeRepo.clone_http_url}`);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-zinc-300 hover:text-white transition"
+                className="max-w-full min-w-0 inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono text-zinc-300 hover:text-white transition"
               >
-                <Copy className="w-3.5 h-3.5" /> git clone {activeRepo.clone_http_url}
+                <Copy className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">git clone {activeRepo.clone_http_url}</span>
               </button>
             )}
           </div>
 
-          <div className="inline-flex rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-[13px]">
+          <div className="inline-flex flex-wrap max-w-full rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-[13px]">
             {(
               [
                 ["tree", "Worktree & Code", Code2],
@@ -1075,7 +1076,7 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
                     label: `${u.display_name} (@${u.username})`,
                   })),
                 ]}
-                className="flex-1 min-w-[200px]"
+                className="w-full sm:flex-1 sm:min-w-[200px]"
               />
               <CustomSelect
                 ariaLabel="Repo access permission level"
@@ -1087,7 +1088,7 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
                   { value: "write", label: "Write / Push" },
                   { value: "maintain", label: "Maintainer (Merge)" },
                 ]}
-                className="min-w-[155px]"
+                className="w-full sm:w-auto sm:min-w-[155px]"
               />
               <button
                 type="submit"

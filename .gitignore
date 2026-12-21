@@ -21,5 +21,8 @@ frontend/dist/
 .DS_Store
 Thumbs.db
 
+desktop/node_modules/
+desktop/dist/
+
 ops/deploy/livekit.prod.yaml
 .env.production

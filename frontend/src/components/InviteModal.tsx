@@ -610,7 +610,7 @@ export function InviteModal({
                         </span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] text-zinc-400 truncate max-w-[360px]">
+                        <span className="font-mono text-[11px] text-zinc-400 truncate min-w-0 flex-1">
                           {inv.invite_url}
                         </span>
                         {!inactive && (

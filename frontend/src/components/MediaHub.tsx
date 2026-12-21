@@ -611,7 +611,7 @@ export function MediaHub({
           </p>
         </div>
 
-        <div className="flex-1 flex flex-wrap items-center justify-start xl:justify-end gap-2 min-w-[240px]">
+        <div className="flex-1 flex flex-wrap items-center justify-start xl:justify-end gap-2 w-full sm:w-auto sm:min-w-[240px]">
           <button
             type="button"
             onClick={() => setIsFullscreen((v) => !v)}
@@ -783,7 +783,7 @@ export function MediaHub({
           ))}
         </div>
 
-        <div className="flex-1 flex flex-wrap items-center justify-start xl:justify-end gap-2 min-w-[260px]">
+        <div className="flex-1 flex flex-wrap items-center justify-start xl:justify-end gap-2 w-full sm:w-auto sm:min-w-[260px]">
           <div className="relative">
             <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -850,7 +850,7 @@ export function MediaHub({
       {loadingAssets && assets.length === 0 ? (
         <MediaCardsSkeleton count={8} />
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(285px,1fr))] gap-5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(285px,100%),1fr))] gap-4 sm:gap-5">
           {filteredAssets.map((a) => {
             const isImg = isImageAsset(a.file_name, a.mime_type);
             const videoInfo = classifyVideoFile(a.file_name, a.mime_type);

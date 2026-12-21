@@ -3456,7 +3456,7 @@ export function ChatHub({
 
               {/* Rich Reference & Pin Picker Popover */}
               {showSharePicker && (
-                <div className="absolute left-5 bottom-16 z-30 w-96 max-w-[calc(100%-2.5rem)] rounded-xl border border-zinc-700 bg-zinc-900 p-3 shadow-2xl space-y-2.5 text-xs">
+                <div className="absolute left-3 right-3 sm:left-5 sm:right-auto bottom-16 z-30 sm:w-96 max-w-[calc(100vw-1.5rem)] rounded-xl border border-zinc-700 bg-zinc-900 p-3 shadow-2xl space-y-2.5 text-xs">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-zinc-200">
                       Attach or Tag Task, File, or Doc
@@ -3646,7 +3646,7 @@ export function ChatHub({
               )}
 
               {canSendMessages ? (
-                <form onSubmit={handleSend} className="flex items-center gap-2">
+                <form onSubmit={handleSend} className="flex items-center gap-1.5 sm:gap-2">
                   <button
                     type="button"
                     onClick={openShareMenu}
@@ -3726,14 +3726,14 @@ export function ChatHub({
                     placeholder={`Message ${
                       activeChannel.kind === "dm" ? dmLabel(activeChannel) : "#" + activeChannel.name
                     } (@ user, # task/file)...`}
-                    className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-[15px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none min-w-0"
+                    className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 sm:px-4 py-2.5 sm:py-3 text-[15px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none min-w-0"
                   />
 
                   <button
                     type="submit"
                     aria-label="Send message"
                     disabled={!draft.trim() && pendingAttachments.length === 0}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-40 px-4 py-3 text-sm font-semibold text-zinc-950 transition"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-40 px-3 sm:px-4 py-2.5 sm:py-3 text-sm font-semibold text-zinc-950 transition shrink-0"
                   >
                     <Send className="w-4 h-4" />
                   </button>

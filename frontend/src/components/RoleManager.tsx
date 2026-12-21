@@ -865,7 +865,7 @@ export function RoleManager({
           {/* Toolbar & Add Member */}
           <div className="rounded-2xl border border-zinc-800/90 bg-zinc-900/45 p-4 space-y-3">
             <div className="flex flex-wrap items-center gap-3">
-              <div className="relative flex-1 min-w-[220px]">
+              <div className="relative w-full sm:flex-1 sm:min-w-[220px]">
                 <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -881,7 +881,7 @@ export function RoleManager({
                 value={memberRoleFilter}
                 onChange={setMemberRoleFilter}
                 size="sm"
-                className="min-w-[170px]"
+                className="w-full sm:w-auto sm:min-w-[170px]"
                 options={[
                   { value: "", label: `All Roles (${members.length})` },
                   ...sortedRoles.map((r) => ({
@@ -903,7 +903,7 @@ export function RoleManager({
                   placeholder="Select workspace user to add or reassign..."
                   size="sm"
                   searchable="auto"
-                  className="flex-1 min-w-[200px]"
+                  className="w-full sm:flex-1 sm:min-w-[200px]"
                   options={[
                     { value: "", label: "Select workspace user to add or reassign..." },
                     ...allUsers.map((u) => ({
@@ -918,7 +918,7 @@ export function RoleManager({
                   value={inviteRoleId}
                   onChange={setInviteRoleId}
                   size="sm"
-                  className="min-w-[155px]"
+                  className="w-full sm:w-auto sm:min-w-[155px]"
                   options={sortedRoles.map((r) => ({
                     value: r.id,
                     label: r.name,
