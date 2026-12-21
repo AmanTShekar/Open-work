@@ -4,9 +4,11 @@ import React, { useEffect, useState } from "react";
 import {
   Check,
   CheckCircle2,
+  Columns2,
   Copy,
   ExternalLink,
   GitCommit,
+  Maximize2,
   MessageSquare,
   Paperclip,
   Plus,
@@ -55,6 +57,8 @@ interface JiraIssueModalProps {
   users: UserSummary[];
   canManage: boolean;
   jiraConnected?: boolean;
+  layout?: "modal" | "side";
+  onSwitchLayout?: () => void;
   onTasksChanged: () => void;
   onOpenTaskMedia?: (taskId: string) => void;
   onSelectIssue?: (task: TaskDTO) => void;
@@ -69,6 +73,8 @@ export function JiraIssueModal({
   users,
   canManage,
   jiraConnected = false,
+  layout = "modal",
+  onSwitchLayout,
   onTasksChanged,
   onOpenTaskMedia,
   onSelectIssue,
@@ -178,7 +184,9 @@ export function JiraIssueModal({
         has_dependencies: true,
       });
       onTasksChanged();
-      onClose();
+      if (layout === "modal") {
+        onClose();
+      }
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : "Failed to save issue");
     } finally {
@@ -272,22 +280,21 @@ export function JiraIssueModal({
     setter(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   }
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Issue ${task.code}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-5"
-      onClick={onClose}
-    >
+  const isSide = layout === "side";
+
+  const panelBody = (
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-5xl max-h-[92vh] rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden"
+        onClick={isSide ? undefined : (e) => e.stopPropagation()}
+        className={
+          isSide
+            ? "w-full h-full bg-[#0b0b10] text-zinc-100 flex flex-col overflow-hidden"
+            : "w-full max-w-5xl max-h-[92vh] rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden"
+        }
       >
         {/* Top Jira Breadcrumb & Actions Bar */}
-        <div className="px-5 py-3.5 border-b border-zinc-800/80 bg-zinc-900/60 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <JiraIssueIcon issueType={issueType} className="w-4 h-4" />
+        <div className="px-4 sm:px-5 py-3 border-b border-zinc-800/80 bg-zinc-900/60 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <JiraIssueIcon issueType={issueType} className="w-4 h-4 shrink-0" />
             <button
               type="button"
               onClick={copyIssueKey}
@@ -315,7 +322,7 @@ export function JiraIssueModal({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             {onOpenTaskMedia && (
               <button
                 type="button"
@@ -325,13 +332,25 @@ export function JiraIssueModal({
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 transition"
               >
-                <Paperclip className="w-3.5 h-3.5 text-sky-400" /> Linked Files
+                <Paperclip className="w-3.5 h-3.5 text-sky-400" />
+                <span className="hidden sm:inline">Linked Files</span>
+              </button>
+            )}
+            {onSwitchLayout && (
+              <button
+                type="button"
+                onClick={onSwitchLayout}
+                title={isSide ? "Open in center dialog" : "Dock as adjustable side panel"}
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 transition"
+              >
+                {isSide ? <Maximize2 className="w-3.5 h-3.5 text-indigo-300" /> : <Columns2 className="w-3.5 h-3.5 text-sky-400" />}
+                <span>{isSide ? "Dialog" : "Side View"}</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close issue dialog"
+              aria-label="Close issue panel"
               className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white"
             >
               <X className="w-4 h-4" />
@@ -340,15 +359,22 @@ export function JiraIssueModal({
         </div>
 
         {error && (
-          <div className="mx-5 mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-200">
+          <div className="mx-4 mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-200 shrink-0">
             {error}
           </div>
         )}
 
-        {/* Main 2-Column Jira Layout */}
-        <form onSubmit={handleSaveIssue} className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-          {/* Left Main Content (Title, Description, Subtasks, Git, Comments) */}
-          <div className="flex-1 lg:overflow-y-auto ow-scroll-gutter p-5 sm:p-6 space-y-6">
+        {/* Main Jira Layout: 2 Columns in modal, crisp vertical flow in Side Inspector */}
+        <form
+          onSubmit={handleSaveIssue}
+          className={
+            isSide
+              ? "flex-1 min-h-0 flex flex-col overflow-y-auto ow-scroll-gutter"
+              : "flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden"
+          }
+        >
+          {/* Main Content (Title, Description, Subtasks, Git, Comments) */}
+          <div className={isSide ? "p-4 sm:p-5 space-y-5" : "flex-1 lg:overflow-y-auto ow-scroll-gutter p-5 sm:p-6 space-y-6"}>
             <div>
               <input
                 type="text"
@@ -540,8 +566,14 @@ export function JiraIssueModal({
             </div>
           </div>
 
-          {/* Right Metadata Details Sidebar */}
-          <aside className="w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/80 bg-zinc-900/35 lg:overflow-y-auto ow-scroll-gutter p-5 space-y-4 text-xs">
+          {/* Metadata Details Sidebar */}
+          <aside
+            className={
+              isSide
+                ? "w-full border-t border-zinc-800/80 bg-zinc-900/35 p-4 sm:p-5 space-y-4 text-xs"
+                : "w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/80 bg-zinc-900/35 lg:overflow-y-auto ow-scroll-gutter p-5 space-y-4 text-xs"
+            }
+          >
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Status</label>
@@ -838,6 +870,21 @@ export function JiraIssueModal({
           </aside>
         </form>
       </div>
+  );
+
+  if (isSide) {
+    return panelBody;
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Issue ${task.code}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-5"
+      onClick={onClose}
+    >
+      {panelBody}
     </div>
   );
 }

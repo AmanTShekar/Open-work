@@ -1495,7 +1495,7 @@ export function TrashPagesView({ groupId, onRestored }: TrashDrawerProps) {
   }
 
   return (
-    <div className="max-w-6xl mx-auto p-6 sm:p-8 lg:p-10 space-y-6">
+    <div className="w-full max-w-none p-4 sm:p-6 space-y-6">
       {/* Header */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-zinc-800/85">
         <div className="space-y-1">

@@ -41,6 +41,8 @@ import { resolveDMPreviewReceipt } from "@/lib/dmReadReceipts";
 import { isNotionTaskItem } from "@/lib/notionTasks";
 import { getSearchKindMeta, parseSnippetHighlights } from "@/lib/searchUtils";
 import { usePresenceAutomation } from "@/hooks/usePresenceAutomation";
+import { useResizableWidth } from "@/hooks/useResizableWidth";
+import { SplitResizeHandle } from "./SplitResizeHandle";
 import { buildGroupedMemberRoster } from "@/lib/presenceMembers";
 import {
   formatStatusSourceLabel,
@@ -243,6 +245,13 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const [showStatusPopover, setShowStatusPopover] = useState(false);
   const [showActiveRosterPopover, setShowActiveRosterPopover] = useState(false);
   const [collapsedSidebar, setCollapsedSidebar] = useState(false);
+  const leftSidebarResize = useResizableWidth({
+    storageKey: "ow_left_sidebar_w",
+    defaultWidth: 284,
+    minWidth: 220,
+    maxWidth: 440,
+    edge: "right",
+  });
   const [collapsedSections, setCollapsedSections] = useState<{
     dm: boolean;
     groups: boolean;
@@ -1268,11 +1277,14 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
-      {/* Left Sidebar (Notion + Discord Hybrid, collapsible desktop rail + responsive drawer on mobile PWA) */}
+      {/* Left Sidebar (Notion + Discord Hybrid, collapsible & adjustable desktop rail + responsive drawer on mobile PWA) */}
       <aside
         aria-label="OpenWork Workspace Sidebar"
-        className={`fixed inset-y-0 left-0 z-40 shrink-0 border-r border-zinc-800/85 bg-[#0b0b0e] md:bg-[#0d0d11]/95 backdrop-blur-md flex flex-col transition-all duration-200 md:static md:translate-x-0 ${
-          collapsedSidebar ? "w-[280px] md:w-[76px]" : "w-[280px] md:w-[276px] lg:w-[292px]"
+        style={!collapsedSidebar ? ({ "--ow-sidebar-w": `${leftSidebarResize.width}px` } as React.CSSProperties) : undefined}
+        className={`fixed inset-y-0 left-0 z-40 shrink-0 border-r border-zinc-800/85 bg-[#0b0b0e] md:bg-[#0d0d11]/95 backdrop-blur-md flex flex-col md:static md:translate-x-0 ${
+          leftSidebarResize.isResizing ? "" : "transition-all duration-200"
+        } ${
+          collapsedSidebar ? "w-[280px] md:w-[76px]" : "w-[280px] md:w-[var(--ow-sidebar-w)]"
         } ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}
       >
         {/* Workspace Header */}
@@ -2308,6 +2320,14 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
         </div>
         </div>
       </aside>
+      {!collapsedSidebar && (
+        <SplitResizeHandle
+          onPointerDown={leftSidebarResize.startResize}
+          onDoubleClick={leftSidebarResize.resetWidth}
+          onStep={leftSidebarResize.stepWidth}
+          label="Resize workspace sidebar"
+        />
+      )}
 
       {/* Main Content Area + Persistent Discord Voice Bar */}
       <div className="flex-1 flex flex-col min-w-0 bg-zinc-950 overflow-hidden">

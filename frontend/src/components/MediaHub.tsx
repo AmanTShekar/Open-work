@@ -20,6 +20,7 @@ import {
   Lock,
   MapPin,
   Maximize2,
+  Minimize2,
   MessageSquare,
   Music,
   PanelRightClose,
@@ -38,8 +39,10 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { API_BASE, api, uploadAssetFile } from "@/lib/api";
+import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { CustomSelect } from "./CustomSelect";
 import { PasswordInput } from "./PasswordInput";
+import { SplitResizeHandle } from "./SplitResizeHandle";
 import type {
   AnnotationDTO,
   ApprovalStatus,
@@ -180,6 +183,14 @@ export function MediaHub({
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [imgRotation, setImgRotation] = useState(0);
   const [hideReviewerSidebar, setHideReviewerSidebar] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const mediaReviewResize = useResizableWidth({
+    storageKey: "ow_media_review_w",
+    defaultWidth: 384,
+    minWidth: 300,
+    maxWidth: 560,
+    edge: "left",
+  });
   const reviewerRef = useRef<HTMLDivElement | null>(null);
   const [dragging, setDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
@@ -204,6 +215,17 @@ export function MediaHub({
       setLoadingAssets(false);
     }
   }
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !activeAsset && !shareAsset && !showDriveModal) {
+        setIsFullscreen(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFullscreen, activeAsset, shareAsset, showDriveModal]);
 
   useEffect(() => {
     setError("");
@@ -551,7 +573,11 @@ export function MediaHub({
 
   return (
     <div
-      className={`p-4 sm:p-6 space-y-5 min-h-full transition ${dragActive ? "ring-2 ring-inset ring-indigo-500 bg-indigo-500/5" : ""}`}
+      className={`${
+        isFullscreen
+          ? "fixed inset-0 z-40 h-[100dvh] w-screen bg-[#09090b] overflow-y-auto ow-scroll-gutter p-4 sm:p-6 space-y-5"
+          : "p-4 sm:p-6 space-y-5 min-h-full w-full max-w-none"
+      } transition ${dragActive ? "ring-2 ring-inset ring-indigo-500 bg-indigo-500/5" : ""}`}
       onDragOver={(e) => {
         if (canAttach) {
           e.preventDefault();
@@ -585,9 +611,24 @@ export function MediaHub({
           </p>
         </div>
 
-        {canAttach && (
-          <div className="flex-1 flex flex-wrap items-center justify-start xl:justify-end gap-2 min-w-[260px]">
-            <input ref={fileInputRef} type="file" onChange={(e) => handleFileInput(e, null)} className="hidden" />
+        <div className="flex-1 flex flex-wrap items-center justify-start xl:justify-end gap-2 min-w-[240px]">
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Gallery"}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-medium transition ${
+              isFullscreen
+                ? "border-indigo-400/60 bg-indigo-500/20 text-white"
+                : "border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-100"
+            }`}
+          >
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            <span className="hidden sm:inline">{isFullscreen ? "Exit Fullscreen" : "Fullscreen"}</span>
+          </button>
+          {canAttach && (
+            <>
+              <input ref={fileInputRef} type="file" onChange={(e) => handleFileInput(e, null)} className="hidden" />
             <input
               ref={versionInputRef}
               type="file"
@@ -623,8 +664,9 @@ export function MediaHub({
             >
               <Link2 className="w-4 h-4 text-sky-400" /> Link Google Drive
             </button>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Pre-Upload Access Rule Builder */}
@@ -1555,7 +1597,18 @@ export function MediaHub({
 
           {/* Right Creative Review Sidebar */}
           {!hideReviewerSidebar && (
-          <aside className="w-full lg:w-96 border-t lg:border-t-0 lg:border-l border-zinc-800 bg-zinc-950 flex flex-col max-h-[45vh] lg:max-h-full">
+          <>
+          <SplitResizeHandle
+            onPointerDown={mediaReviewResize.startResize}
+            onDoubleClick={mediaReviewResize.resetWidth}
+            onStep={mediaReviewResize.stepWidth}
+            label="Resize creative review panel"
+            className="hidden lg:flex"
+          />
+          <aside
+            style={{ "--ow-review-w": `${mediaReviewResize.width}px` } as React.CSSProperties}
+            className="w-full lg:w-[var(--ow-review-w)] shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800 bg-zinc-950 flex flex-col max-h-[45vh] lg:max-h-full"
+          >
             <div className="p-4 border-b border-zinc-800 space-y-3 overflow-y-auto max-h-[52vh]">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs text-zinc-300 shrink-0">Approval Status</label>
@@ -1836,6 +1889,7 @@ export function MediaHub({
               </div>
             </form>
           </aside>
+          </>
           )}
         </div>
       )}

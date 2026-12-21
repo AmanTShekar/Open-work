@@ -2,12 +2,19 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlignJustify,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Bell,
   Bug,
   Calendar,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
   Clock,
+  Columns2,
   Edit3,
   ExternalLink,
   Eye,
@@ -15,6 +22,7 @@ import {
   FileSpreadsheet,
   Film,
   GitBranch,
+  GripVertical,
   Kanban,
   Layers,
   LayoutGrid,
@@ -33,6 +41,8 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { useResizableWidth } from "@/hooks/useResizableWidth";
+import { SplitResizeHandle } from "./SplitResizeHandle";
 import { api } from "@/lib/api";
 import {
   filterNotionTasks,
@@ -137,6 +147,51 @@ export function TaskHub({
   const [quickColKey, setQuickColKey] = useState<TaskStatus | null>(null);
   const [quickColTitle, setQuickColTitle] = useState("");
   const [swimlane, setSwimlane] = useState<"none" | "epic" | "assignee">("none");
+  const [boardLayout, setBoardLayout] = useState<"stack" | "columns">("stack");
+  const [inspectorLayout, setInspectorLayout] = useState<"side" | "modal">("side");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const issueInspector = useResizableWidth({
+    storageKey: "ow_task_inspector_w",
+    defaultWidth: 460,
+    minWidth: 340,
+    maxWidth: 740,
+    edge: "left",
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const savedBoard = window.localStorage.getItem("ow_jira_board_layout");
+      if (savedBoard === "columns" || savedBoard === "stack") {
+        setBoardLayout(savedBoard);
+      }
+      const savedInspector = window.localStorage.getItem("ow_task_inspector_layout");
+      if (savedInspector === "side" || savedInspector === "modal") {
+        setInspectorLayout(savedInspector);
+      }
+    } catch {
+      // ignore storage restrictions
+    }
+  }, []);
+
+  function updateBoardLayout(next: "stack" | "columns") {
+    setBoardLayout(next);
+    try {
+      window.localStorage.setItem("ow_jira_board_layout", next);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  function updateInspectorLayout(next: "side" | "modal") {
+    setInspectorLayout(next);
+    try {
+      window.localStorage.setItem("ow_task_inspector_layout", next);
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   function isColMinimized(colKey: TaskStatus, itemCount: number): boolean {
     if (quickColKey === colKey) return false;
@@ -182,6 +237,17 @@ export function TaskHub({
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [showJiraSync, setShowJiraSync] = useState(false);
   const [jiraConn, setJiraConn] = useState<JiraConnectionDTO | null>(null);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !activeIssueId && !startingSprint && !completingSprint && !showCsvImport && !showJiraSync) {
+        setIsFullscreen(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFullscreen, activeIssueId, startingSprint, completingSprint, showCsvImport, showJiraSync]);
 
   const [dragTaskId, setDragTaskId] = useState<string | null>(null);
   const [dragOverCol, setDragOverCol] = useState<TaskStatus | null>(null);
@@ -551,6 +617,11 @@ export function TaskHub({
 
   function renderIssueCard(t: TaskDTO) {
     const parentEpic = t.parent_task_id ? taskMap.get(t.parent_task_id) : undefined;
+    const isSelectedInInspector = activeIssueId === t.id && inspectorLayout === "side";
+    const colIndex = COLUMNS.findIndex((c) => c.key === t.status);
+    const prevCol = colIndex > 0 ? COLUMNS[colIndex - 1] : null;
+    const nextCol = colIndex >= 0 && colIndex < COLUMNS.length - 1 ? COLUMNS[colIndex + 1] : null;
+    const isStack = boardLayout === "stack";
     return (
       <article
         key={t.id}
@@ -561,12 +632,19 @@ export function TaskHub({
           setDragTaskId(null);
           setDragOverCol(null);
         }}
-        className={`rounded-2xl border border-zinc-800/90 bg-zinc-950 p-3 sm:p-3.5 space-y-2.5 hover:border-zinc-600 shadow-sm shadow-black/30 transition cursor-pointer ${
+        className={`rounded-2xl border p-3 sm:p-3.5 space-y-2.5 shadow-sm shadow-black/30 transition cursor-pointer ${
+          isSelectedInInspector
+            ? "border-indigo-400/80 bg-zinc-900 ring-1 ring-indigo-400/35"
+            : "border-zinc-800/90 bg-zinc-950 hover:border-zinc-600"
+        } ${
           canManage ? "active:cursor-grabbing" : ""
         } ${dragTaskId === t.id ? "opacity-50" : ""}`}
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
+            {canManage && (
+              <GripVertical className="w-3.5 h-3.5 text-zinc-600 shrink-0" aria-hidden="true" />
+            )}
             <JiraIssueIcon issueType={t.issue_type} className="w-4 h-4 shrink-0" />
             <button
               type="button"
@@ -669,17 +747,47 @@ export function TaskHub({
           </div>
         )}
 
-        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-zinc-800/80">
-          <CustomSelect
-            ariaLabel={`Status for ${t.code} ${t.title}`}
-            disabled={!canManage}
-            stopPropagation
-            size="xs"
-            value={t.status}
-            onChange={(val) => moveStatus(t.id, val as TaskStatus)}
-            options={COLUMNS.map((c) => ({ value: c.key, label: c.label }))}
-            minMenuWidth={150}
-          />
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-zinc-800/80">
+          <div className="flex items-center gap-1">
+            {canManage && prevCol && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void moveStatus(t.id, prevCol.key);
+                }}
+                aria-label={`Move ${t.code} back to ${prevCol.label}`}
+                title={`Move to ${prevCol.label}`}
+                className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+              >
+                {isStack ? <ArrowUp className="w-3.5 h-3.5" /> : <ArrowLeft className="w-3.5 h-3.5" />}
+              </button>
+            )}
+            <CustomSelect
+              ariaLabel={`Status for ${t.code} ${t.title}`}
+              disabled={!canManage}
+              stopPropagation
+              size="xs"
+              value={t.status}
+              onChange={(val) => moveStatus(t.id, val as TaskStatus)}
+              options={COLUMNS.map((c) => ({ value: c.key, label: c.label }))}
+              minMenuWidth={150}
+            />
+            {canManage && nextCol && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void moveStatus(t.id, nextCol.key);
+                }}
+                aria-label={`Advance ${t.code} to ${nextCol.label}`}
+                title={`Move to ${nextCol.label}`}
+                className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+              >
+                {isStack ? <ArrowDown className="w-3.5 h-3.5" /> : <ArrowRight className="w-3.5 h-3.5" />}
+              </button>
+            )}
+          </div>
           <div className="flex items-center gap-1">
             {t.external_jira_url && (
               <a
@@ -865,7 +973,13 @@ export function TaskHub({
             {renderQuickColForm(focusedCol.key, focusedCol.label)}
 
             {colTasks.length > 0 ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              <div
+                className={`grid gap-3 ${
+                  activeIssue && inspectorLayout === "side"
+                    ? "grid-cols-1 xl:grid-cols-2"
+                    : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+                }`}
+              >
                 {colTasks.map(renderIssueCard)}
               </div>
             ) : (
@@ -883,6 +997,125 @@ export function TaskHub({
               </div>
             )}
           </section>
+        </div>
+      );
+    }
+
+    if (boardLayout === "stack") {
+      return (
+        <div className="space-y-3">
+          {colsToRender.map((col) => {
+            const colTasks = laneTasks.filter((t) => t.status === col.key);
+            const colPoints = colTasks.reduce((sum, t) => sum + (t.story_points ?? 0), 0);
+            const isDropHot = dragOverCol === col.key;
+            const minimized = isColMinimized(col.key, colTasks.length);
+
+            return (
+              <section
+                key={col.key}
+                aria-label={`${col.label} vertical section (${colTasks.length} issues)`}
+                onDragOver={(e) => {
+                  if (!canManage) return;
+                  e.preventDefault();
+                  setDragOverCol(col.key);
+                }}
+                onDragLeave={() => {
+                  if (dragOverCol === col.key) setDragOverCol(null);
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setDragOverCol(null);
+                  if (canManage && dragTaskId) {
+                    void moveStatus(dragTaskId, col.key);
+                  }
+                  setDragTaskId(null);
+                }}
+                className={`rounded-2xl border transition ${
+                  isDropHot
+                    ? "border-white/60 bg-white/[0.06]"
+                    : "border-zinc-800/85 bg-[#0d0d11]"
+                }`}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleColMinimized(col.key, minimized)}
+                    aria-expanded={!minimized}
+                    className="flex items-center gap-2.5 min-w-0 text-left group"
+                  >
+                    {minimized ? (
+                      <ChevronRight className="w-4 h-4 text-zinc-400 group-hover:text-white shrink-0" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4 text-zinc-400 group-hover:text-white shrink-0" />
+                    )}
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${col.dotClass}`} />
+                    <span className="text-xs font-semibold uppercase tracking-wider text-zinc-100">
+                      {col.label}
+                    </span>
+                    <span className="text-[11px] font-mono rounded-full border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-zinc-200">
+                      {colTasks.length} {colTasks.length === 1 ? "issue" : "issues"}
+                    </span>
+                    {colPoints > 0 && (
+                      <span className="text-[10.5px] font-mono rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-sky-200">
+                        {colPoints} pts
+                      </span>
+                    )}
+                  </button>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {canManage && (
+                      <button
+                        type="button"
+                        onClick={() => openQuickAddInCol(col.key)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs font-medium text-zinc-200 hover:text-white transition"
+                      >
+                        <Plus className="w-3.5 h-3.5" /> Add
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setMaximizedCol(col.key)}
+                      aria-label={`Focus ${col.label}`}
+                      title={`Focus only ${col.label}`}
+                      className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {!minimized && (
+                  <div className="px-4 pb-3.5 pt-1 border-t border-zinc-800/70 space-y-2.5">
+                    {renderQuickColForm(col.key, col.label)}
+                    {colTasks.length > 0 ? (
+                      <div
+                        className={`grid gap-2.5 ${
+                          activeIssue && inspectorLayout === "side"
+                            ? "grid-cols-1 xl:grid-cols-2"
+                            : "grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+                        }`}
+                      >
+                        {colTasks.map(renderIssueCard)}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-zinc-800/80 bg-zinc-950/40 px-3 py-3 flex items-center justify-between gap-2">
+                        <span className="text-xs text-zinc-500">Drop issues here or add directly</span>
+                        {canManage && (
+                          <button
+                            type="button"
+                            onClick={() => openQuickAddInCol(col.key)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-[11px] font-medium text-zinc-200 transition"
+                          >
+                            <Plus className="w-3 h-3" /> Add Issue
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            );
+          })}
         </div>
       );
     }
@@ -1212,7 +1445,15 @@ export function TaskHub({
   ).length;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-4 max-w-[1600px] mx-auto">
+    <div
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-40 h-[100dvh] w-screen bg-[#09090b] flex overflow-hidden"
+          : "flex-1 min-h-0 h-full w-full flex overflow-hidden"
+      }
+    >
+    <div className="flex-1 min-w-0 overflow-y-auto ow-scroll-gutter">
+    <div className="p-4 sm:p-6 space-y-4 w-full max-w-none">
       {error && (
         <div role="alert" className="rounded-2xl border border-red-500/35 bg-red-500/12 px-4 py-3 text-[13px] text-red-200 flex items-center justify-between gap-3">
           <span>{error}</span>
@@ -1235,7 +1476,35 @@ export function TaskHub({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Workspace"}
+            className={`min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[13px] font-medium transition ${
+              isFullscreen
+                ? "border-indigo-400/60 bg-indigo-500/20 text-white"
+                : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-100"
+            }`}
+          >
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            <span className="hidden sm:inline">{isFullscreen ? "Exit Fullscreen" : "Fullscreen"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => updateInspectorLayout(inspectorLayout === "side" ? "modal" : "side")}
+            aria-pressed={inspectorLayout === "side"}
+            title={inspectorLayout === "side" ? "Opening issues in Adjustable Side Panel" : "Opening issues in Center Dialog"}
+            className={`hidden lg:inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-[13px] font-medium transition ${
+              inspectorLayout === "side"
+                ? "border-sky-500/40 bg-sky-500/12 text-sky-200 hover:bg-sky-500/20"
+                : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-100"
+            }`}
+          >
+            <Columns2 className="w-4 h-4" />
+            <span>{inspectorLayout === "side" ? "Side Panel On" : "Center Dialog"}</span>
+          </button>
           {mode === "jira" && onSwitchMode && (
             <button
               type="button"
@@ -1363,6 +1632,36 @@ export function TaskHub({
             )}
             {view === "kanban" && (
               <>
+                <div className="inline-flex rounded-xl border border-zinc-800 bg-zinc-950 p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => updateBoardLayout("stack")}
+                    aria-pressed={boardLayout === "stack"}
+                    title="Vertical Stack (sections stacked top to bottom)"
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition ${
+                      boardLayout === "stack"
+                        ? "bg-white text-zinc-950 font-semibold"
+                        : "text-zinc-300 hover:text-white"
+                    }`}
+                  >
+                    <AlignJustify className="w-3.5 h-3.5" />
+                    <span>Vertical Stack</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateBoardLayout("columns")}
+                    aria-pressed={boardLayout === "columns"}
+                    title="Side-by-Side Kanban Columns"
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 font-medium transition ${
+                      boardLayout === "columns"
+                        ? "bg-white text-zinc-950 font-semibold"
+                        : "text-zinc-300 hover:text-white"
+                    }`}
+                  >
+                    <Kanban className="w-3.5 h-3.5" />
+                    <span>Columns</span>
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => {
@@ -2280,14 +2579,16 @@ export function TaskHub({
         />
       )}
 
-      {/* Notion Task Detail Drawer / Modal */}
-      {mode === "notion" && activeIssue && (
+      {/* Issue Details: Docked Adjustable Side Inspector (desktop) OR Modal */}
+      {mode === "notion" && activeIssue && inspectorLayout === "modal" && (
         <NotionTaskModal
           groupId={groupId}
           task={activeIssue}
           allTasks={tasks}
           users={users}
           canManage={canManage}
+          layout="modal"
+          onSwitchLayout={() => updateInspectorLayout("side")}
           onTasksChanged={refreshAll}
           onOpenDoc={onOpenDoc}
           onOpenTaskMedia={onOpenTaskMedia}
@@ -2296,8 +2597,7 @@ export function TaskHub({
         />
       )}
 
-      {/* Jira Issue Detail Drawer / Modal */}
-      {mode === "jira" && activeIssue && (
+      {mode === "jira" && activeIssue && inspectorLayout === "modal" && (
         <JiraIssueModal
           groupId={groupId}
           task={activeIssue}
@@ -2306,6 +2606,8 @@ export function TaskHub({
           users={users}
           canManage={canManage}
           jiraConnected={Boolean(jiraConn?.connected)}
+          layout="modal"
+          onSwitchLayout={() => updateInspectorLayout("side")}
           onTasksChanged={refreshAll}
           onOpenTaskMedia={onOpenTaskMedia}
           onSelectIssue={(next) => setActiveIssueId(next.id)}
@@ -2358,6 +2660,60 @@ export function TaskHub({
           onClose={() => setShowJiraSync(false)}
         />
       )}
+    </div>
+    </div>
+
+    {activeIssue && inspectorLayout === "side" && (
+      <div
+        style={{ "--ow-issue-w": `${issueInspector.width}px` } as React.CSSProperties}
+        className="fixed inset-0 z-40 lg:static lg:z-auto flex shrink-0 w-full lg:w-[var(--ow-issue-w)] h-full bg-[#0b0b10]"
+      >
+        <SplitResizeHandle
+          onPointerDown={issueInspector.startResize}
+          onDoubleClick={issueInspector.resetWidth}
+          onStep={issueInspector.stepWidth}
+          label="Resize issue details side panel"
+          className="hidden lg:flex"
+        />
+        <aside
+          aria-label="Issue side inspector"
+          className="flex-1 min-w-0 h-full border-l border-zinc-800/85 bg-[#0b0b10] flex flex-col overflow-hidden"
+        >
+          {mode === "jira" ? (
+            <JiraIssueModal
+              groupId={groupId}
+              task={activeIssue}
+              allTasks={tasks}
+              sprints={sprints}
+              users={users}
+              canManage={canManage}
+              jiraConnected={Boolean(jiraConn?.connected)}
+              layout="side"
+              onSwitchLayout={() => updateInspectorLayout("modal")}
+              onTasksChanged={refreshAll}
+              onOpenTaskMedia={onOpenTaskMedia}
+              onSelectIssue={(next) => setActiveIssueId(next.id)}
+              onClose={() => setActiveIssueId(null)}
+            />
+          ) : (
+            <NotionTaskModal
+              groupId={groupId}
+              task={activeIssue}
+              allTasks={tasks}
+              users={users}
+              canManage={canManage}
+              layout="side"
+              onSwitchLayout={() => updateInspectorLayout("modal")}
+              onTasksChanged={refreshAll}
+              onOpenDoc={onOpenDoc}
+              onOpenTaskMedia={onOpenTaskMedia}
+              onOpenReminder={(id) => setReminderTaskId(id)}
+              onClose={() => setActiveIssueId(null)}
+            />
+          )}
+        </aside>
+      </div>
+    )}
     </div>
   );
 }

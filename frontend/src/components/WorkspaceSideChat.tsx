@@ -3,7 +3,9 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Columns2, Hash, Lock, MessageSquare, Send, X } from "lucide-react";
 import { api } from "@/lib/api";
+import { useResizableWidth } from "@/hooks/useResizableWidth";
 import type { ChannelDTO, MessageDTO, UserSummary } from "@/lib/types";
+import { SplitResizeHandle } from "./SplitResizeHandle";
 
 interface WorkspaceSideChatProps {
   channels: ChannelDTO[];
@@ -46,7 +48,14 @@ export function WorkspaceSideChat({
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
-  const [wide, setWide] = useState(false);
+  const sideResize = useResizableWidth({
+    storageKey: "ow_side_chat_w",
+    defaultWidth: 360,
+    minWidth: 280,
+    maxWidth: 640,
+    edge: "left",
+  });
+  const isWide = sideResize.width >= 420;
   const [typers, setTypers] = useState<Record<string, SideTyper>>({});
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
@@ -162,12 +171,22 @@ export function WorkspaceSideChat({
   }
 
   return (
-    <aside
-      aria-label="Side Channel Chat"
-      className={`${
-        wide ? "w-96 lg:w-[440px]" : "w-80 lg:w-96"
-      } shrink-0 border-l border-zinc-800/80 bg-[#0c0c10] flex flex-col h-full transition-all duration-200`}
+    <div
+      style={{ "--ow-sidechat-w": `${sideResize.width}px` } as React.CSSProperties}
+      className="flex shrink-0 h-full w-80 md:w-[var(--ow-sidechat-w)]"
     >
+      <SplitResizeHandle
+        onPointerDown={sideResize.startResize}
+        onDoubleClick={sideResize.resetWidth}
+        onStep={sideResize.stepWidth}
+        label="Resize side channel chat"
+      />
+      <aside
+        aria-label="Side Channel Chat"
+        className={`flex-1 min-w-0 border-l border-zinc-800/80 bg-[#0c0c10] flex flex-col h-full ${
+          sideResize.isResizing ? "" : "transition-all duration-200"
+        }`}
+      >
       {/* Header */}
       <div className="px-4 py-3.5 border-b border-zinc-800/80 bg-[#121216] flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -189,10 +208,10 @@ export function WorkspaceSideChat({
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => setWide((v) => !v)}
-            aria-label={wide ? "Use compact side chat width" : "Use wider side chat width"}
-            aria-pressed={wide}
-            title={wide ? "Compact width" : "Wider view"}
+            onClick={() => sideResize.setWidth(isWide ? 360 : 460)}
+            aria-label={isWide ? "Use compact side chat width" : "Use wider side chat width"}
+            aria-pressed={isWide}
+            title={isWide ? "Compact width (or drag border)" : "Wider view (or drag border)"}
             className="p-1.5 min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg hover:bg-zinc-800 text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
           >
             <Columns2 className="w-4 h-4" />
@@ -310,6 +329,7 @@ export function WorkspaceSideChat({
           Read-only access in this channel.
         </p>
       )}
-    </aside>
+      </aside>
+    </div>
   );
 }

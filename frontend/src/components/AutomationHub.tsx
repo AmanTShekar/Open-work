@@ -155,7 +155,7 @@ export function AutomationHub({ groupId, canManage }: AutomationHubProps) {
   }
 
   return (
-    <div className="p-6 sm:p-8 space-y-6 max-w-6xl mx-auto">
+    <div className="p-4 sm:p-6 space-y-6 w-full max-w-none">
       {error && <div className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-[13px] text-red-200">{error}</div>}
       {info && <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-[13px] text-emerald-200">{info}</div>}
 

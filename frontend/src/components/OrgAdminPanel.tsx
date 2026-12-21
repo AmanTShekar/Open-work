@@ -691,7 +691,7 @@ export function OrgAdminPanel({
   const activeInvitesCount = invites.filter((i) => !i.revoked_at).length;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 space-y-5 sm:space-y-6 max-w-6xl mx-auto">
+    <div className="p-4 sm:p-6 space-y-5 sm:space-y-6 w-full max-w-none">
       {/* Minimalist Owner Header */}
       <header className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-zinc-800/80">
         <div className="min-w-0">

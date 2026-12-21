@@ -346,7 +346,7 @@ export function RoleManager({
   const activeRoleMembers = activeRole ? members.filter((m) => m.role_id === activeRole.id) : [];
 
   return (
-    <div className="p-3.5 sm:p-8 max-w-6xl mx-auto space-y-5 sm:space-y-6">
+    <div className="p-3.5 sm:p-6 w-full max-w-none space-y-5 sm:space-y-6">
       {/* Top Discord-Style Server Settings Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4 pb-4 sm:pb-5 border-b border-zinc-800/80">
         <div>

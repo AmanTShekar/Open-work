@@ -56,7 +56,9 @@ import {
   X,
 } from "lucide-react";
 import { api, uploadAssetFile } from "@/lib/api";
+import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { isNotionTaskItem } from "@/lib/notionTasks";
+import { SplitResizeHandle } from "./SplitResizeHandle";
 import {
   findLastOutgoingMessageIndex,
   mergeReadReceiptsIntoMap,
@@ -491,6 +493,20 @@ export function ChatHub({
   const [previewSizeMode, setPreviewSizeMode] = useState<"default" | "large" | "fullscreen">("default");
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [channelRailCollapsed, setChannelRailCollapsed] = useState(false);
+  const groupRailResize = useResizableWidth({
+    storageKey: "ow_group_rail_w",
+    defaultWidth: 252,
+    minWidth: 200,
+    maxWidth: 420,
+    edge: "right",
+  });
+  const chatDrawerResize = useResizableWidth({
+    storageKey: "ow_chat_drawer_w",
+    defaultWidth: 360,
+    minWidth: 290,
+    maxWidth: 560,
+    edge: "left",
+  });
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
   const [railSections, setRailSections] = useState<{
     channels: boolean;
@@ -1869,12 +1885,15 @@ export function ChatHub({
       {/* Channels & Work Rail (Group mode) OR Dedicated DM List (DM mode) */}
       <nav
         aria-label={mode === "group" ? "Group channels and rooms" : "Direct message conversations"}
-        className={`border-zinc-800/80 bg-[#0d0d11] flex flex-col overflow-y-auto ow-scroll-gutter transition-all duration-200 fixed inset-y-0 left-0 z-40 w-[290px] max-w-[85vw] shadow-2xl md:shadow-none md:static md:translate-x-0 md:shrink-0 ${
+        style={!channelRailCollapsed ? ({ "--ow-rail-w": `${groupRailResize.width}px` } as React.CSSProperties) : undefined}
+        className={`border-zinc-800/80 bg-[#0d0d11] flex flex-col overflow-y-auto ow-scroll-gutter fixed inset-y-0 left-0 z-40 w-[290px] max-w-[85vw] shadow-2xl md:shadow-none md:static md:translate-x-0 md:shrink-0 ${
+          groupRailResize.isResizing ? "" : "transition-all duration-200"
+        } ${
           mobileRailOpen ? "translate-x-0 p-3.5 space-y-5 border-r" : "-translate-x-full md:translate-x-0"
         } ${
           channelRailCollapsed
             ? "md:w-0 md:p-0 md:border-r-0 md:overflow-hidden md:opacity-0 md:pointer-events-none"
-            : "md:w-[236px] lg:w-[256px] md:border-r md:p-3.5 md:space-y-5"
+            : "md:w-[var(--ow-rail-w)] md:border-r md:p-3.5 md:space-y-5"
         }`}
       >
         <div className="md:hidden flex items-center justify-between pb-2 border-b border-zinc-800/80">
@@ -2609,6 +2628,14 @@ export function ChatHub({
         </div>
         )}
       </nav>
+      {!channelRailCollapsed && (
+        <SplitResizeHandle
+          onPointerDown={groupRailResize.startResize}
+          onDoubleClick={groupRailResize.resetWidth}
+          onStep={groupRailResize.stepWidth}
+          label="Resize channels and spaces rail"
+        />
+      )}
 
       {/* Main Message Feed (with Drag-and-Drop File Upload) */}
       <div
@@ -3738,9 +3765,17 @@ export function ChatHub({
           className="fixed inset-0 z-30 bg-black/60 lg:hidden"
           onClick={() => setSidePanel("none")}
         />
+        <SplitResizeHandle
+          onPointerDown={chatDrawerResize.startResize}
+          onDoubleClick={chatDrawerResize.resetWidth}
+          onStep={chatDrawerResize.stepWidth}
+          label="Resize conversation drawer"
+          className="hidden lg:flex"
+        />
         <aside
           aria-label="Conversation details drawer"
-          className="fixed inset-y-0 right-0 z-40 w-full max-w-sm shadow-2xl lg:shadow-none lg:static lg:w-80 xl:w-96 border-l border-zinc-800/80 bg-[#0d0d11] flex flex-col"
+          style={{ "--ow-drawer-w": `${chatDrawerResize.width}px` } as React.CSSProperties}
+          className="fixed inset-y-0 right-0 z-40 w-full max-w-sm shadow-2xl lg:max-w-none lg:shadow-none lg:static lg:w-[var(--ow-drawer-w)] border-l border-zinc-800/80 bg-[#0d0d11] flex flex-col shrink-0"
         >
           {sidePanel === "members" && (
             <ActiveMembersList

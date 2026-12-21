@@ -7,8 +7,10 @@ import {
   CheckCircle2,
   Circle,
   Clock,
+  Columns2,
   FileText,
   ListChecks,
+  Maximize2,
   MessageSquare,
   Paperclip,
   Plus,
@@ -58,6 +60,8 @@ interface NotionTaskModalProps {
   allTasks: TaskDTO[];
   users: UserSummary[];
   canManage: boolean;
+  layout?: "modal" | "side";
+  onSwitchLayout?: () => void;
   onTasksChanged: () => void;
   onOpenDoc?: (pageId: string) => void;
   onOpenTaskMedia?: (taskId: string) => void;
@@ -71,6 +75,8 @@ export function NotionTaskModal({
   allTasks,
   users,
   canManage,
+  layout = "modal",
+  onSwitchLayout,
   onTasksChanged,
   onOpenDoc,
   onOpenTaskMedia,
@@ -153,7 +159,9 @@ export function NotionTaskModal({
         has_assignees: true,
       });
       onTasksChanged();
-      onClose();
+      if (layout === "modal") {
+        onClose();
+      }
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : "Failed to save task");
     } finally {
@@ -168,7 +176,9 @@ export function NotionTaskModal({
     try {
       await api.deleteTask(groupId, task.id);
       onTasksChanged();
-      onClose();
+      if (layout === "modal") {
+        onClose();
+      }
     } catch (ex) {
       setError(ex instanceof Error ? ex.message : "Failed to move task to Trash");
       setDeleting(false);
@@ -244,21 +254,20 @@ export function NotionTaskModal({
     } catch {}
   }
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Task: ${task.title}`}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-5"
-      onClick={onClose}
-    >
+  const isSide = layout === "side";
+
+  const panelBody = (
       <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl max-h-[92vh] rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden"
+        onClick={isSide ? undefined : (e) => e.stopPropagation()}
+        className={
+          isSide
+            ? "w-full h-full bg-[#0b0b10] text-zinc-100 flex flex-col overflow-hidden"
+            : "w-full max-w-4xl max-h-[92vh] rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-2xl flex flex-col overflow-hidden"
+        }
       >
-        {/* Pure Notion Task Top Bar */}
-        <div className="px-5 py-3.5 border-b border-zinc-800/80 bg-[#0d0d11] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-2.5">
+        {/* Top Bar */}
+        <div className="px-4 sm:px-5 py-3 border-b border-zinc-800/80 bg-[#0d0d11] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               disabled={!canManage}
@@ -282,7 +291,7 @@ export function NotionTaskModal({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             {linkedDocId && onOpenDoc && (
               <button
                 type="button"
@@ -292,7 +301,8 @@ export function NotionTaskModal({
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs text-zinc-100 transition"
               >
-                <FileText className="w-3.5 h-3.5 text-emerald-400" /> Open Linked Doc
+                <FileText className="w-3.5 h-3.5 text-emerald-400" />
+                <span className="hidden sm:inline">Doc</span>
               </button>
             )}
             {onOpenReminder && (
@@ -304,7 +314,8 @@ export function NotionTaskModal({
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs text-zinc-100 transition"
               >
-                <Bell className="w-3.5 h-3.5 text-indigo-400" /> Reminder
+                <Bell className="w-3.5 h-3.5 text-indigo-400" />
+                <span className="hidden sm:inline">Reminder</span>
               </button>
             )}
             {onOpenTaskMedia && (
@@ -316,13 +327,25 @@ export function NotionTaskModal({
                 }}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs text-zinc-100 transition"
               >
-                <Paperclip className="w-3.5 h-3.5 text-sky-400" /> Files
+                <Paperclip className="w-3.5 h-3.5 text-sky-400" />
+                <span className="hidden sm:inline">Files</span>
+              </button>
+            )}
+            {onSwitchLayout && (
+              <button
+                type="button"
+                onClick={onSwitchLayout}
+                title={isSide ? "Open in center dialog" : "Dock as adjustable side panel"}
+                className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 px-2.5 py-1 text-xs text-zinc-100 transition"
+              >
+                {isSide ? <Maximize2 className="w-3.5 h-3.5 text-indigo-300" /> : <Columns2 className="w-3.5 h-3.5 text-sky-400" />}
+                <span>{isSide ? "Dialog" : "Side View"}</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close task modal"
+              aria-label="Close task panel"
               className="p-1.5 rounded-lg hover:bg-zinc-800 text-zinc-400 hover:text-white transition"
             >
               <X className="w-4 h-4" />
@@ -331,14 +354,21 @@ export function NotionTaskModal({
         </div>
 
         {error && (
-          <div className="mx-5 mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-200">
+          <div className="mx-4 mt-3 rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2 text-xs text-red-200 shrink-0">
             {error}
           </div>
         )}
 
-        <form onSubmit={handleSave} className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-          {/* Left Content: Task Title, Notes, Checklist, Comments */}
-          <div className="flex-1 lg:overflow-y-auto ow-scroll-gutter p-5 sm:p-6 space-y-5">
+        <form
+          onSubmit={handleSave}
+          className={
+            isSide
+              ? "flex-1 min-h-0 flex flex-col overflow-y-auto ow-scroll-gutter"
+              : "flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden"
+          }
+        >
+          {/* Main Content: Task Title, Notes, Checklist, Comments */}
+          <div className={isSide ? "p-4 sm:p-5 space-y-5" : "flex-1 lg:overflow-y-auto ow-scroll-gutter p-5 sm:p-6 space-y-5"}>
             <input
               type="text"
               required
@@ -509,8 +539,14 @@ export function NotionTaskModal({
             </div>
           </div>
 
-          {/* Right Properties Rail: Pure Notion Properties */}
-          <aside className="w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/80 bg-[#0d0d11]/85 lg:overflow-y-auto ow-scroll-gutter p-5 space-y-4 text-xs">
+          {/* Properties Rail */}
+          <aside
+            className={
+              isSide
+                ? "w-full border-t border-zinc-800/80 bg-[#0d0d11]/85 p-4 sm:p-5 space-y-4 text-xs"
+                : "w-full lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-zinc-800/80 bg-[#0d0d11]/85 lg:overflow-y-auto ow-scroll-gutter p-5 space-y-4 text-xs"
+            }
+          >
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Status</label>
@@ -689,6 +725,21 @@ export function NotionTaskModal({
           </aside>
         </form>
       </div>
+  );
+
+  if (isSide) {
+    return panelBody;
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Task: ${task.title}`}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-2 sm:p-5"
+      onClick={onClose}
+    >
+      {panelBody}
     </div>
   );
 }

@@ -15,7 +15,9 @@ import {
   History,
   KeyRound,
   Lock,
+  Maximize2,
   MessageSquarePlus,
+  Minimize2,
   Plus,
   Shield,
   Trash2,
@@ -140,6 +142,7 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
   const [channels, setChannels] = useState<ChannelDTO[]>([]);
   const [activeRepoId, setActiveRepoId] = useState("");
   const [subTab, setSubTab] = useState<GitSubTab>("tree");
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [error, setError] = useState("");
   const [infoMsg, setInfoMsg] = useState("");
 
@@ -486,8 +489,25 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
     setAccessList(r.access_list);
   }
 
+  useEffect(() => {
+    if (!isFullscreen) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape" && !showNewRepo && !showSSHModal) {
+        setIsFullscreen(false);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isFullscreen, showNewRepo, showSSHModal]);
+
   return (
-    <div className="p-6 sm:p-8 space-y-6 max-w-7xl mx-auto">
+    <div
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-40 h-[100dvh] w-screen bg-[#09090b] overflow-y-auto ow-scroll-gutter p-5 sm:p-7 space-y-6"
+          : "p-4 sm:p-6 space-y-6 w-full max-w-none"
+      }
+    >
       {error && <div className="rounded-xl border border-red-500/35 bg-red-500/10 px-4 py-3 text-[13px] text-red-200">{error}</div>}
       {infoMsg && <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-3 text-[13px] text-emerald-200">{infoMsg}</div>}
 
@@ -499,7 +519,21 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
             Browse worktrees, edit &amp; commit in-browser, inspect diffs, drop line remarks, sync scoped repo access, and stream pushes to channels.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            aria-pressed={isFullscreen}
+            title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Code Hub"}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-medium transition ${
+              isFullscreen
+                ? "border-indigo-400/60 bg-indigo-500/20 text-white"
+                : "border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-100"
+            }`}
+          >
+            {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            <span className="hidden sm:inline">{isFullscreen ? "Exit Fullscreen" : "Fullscreen"}</span>
+          </button>
           <button
             onClick={openSSHSettings}
             className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3.5 py-2 text-[13px] font-medium text-zinc-100 transition"
