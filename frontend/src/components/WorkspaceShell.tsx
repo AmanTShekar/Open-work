@@ -81,11 +81,11 @@ import {
   type UserWorkspaceStateDTO,
   type WorkGroupSummary,
 } from "@/lib/types";
-import { TaskHub } from "./TaskHub";
 import { MediaGallerySkeleton, WorkspaceModuleSkeleton } from "./MediaSkeletons";
 
 const TabLoader = () => <WorkspaceModuleSkeleton />;
 
+const loadTaskHubMod = () => import("./TaskHub");
 const loadNotionEditorMod = () => import("./NotionEditor");
 const loadSpreadsheetMod = () => import("./SpreadsheetEditor");
 const loadMediaHubMod = () => import("./MediaHub");
@@ -101,6 +101,7 @@ function prefetchWorkspaceModules() {
   if (typeof window === "undefined") return;
   const loaders = [
     loadChatHubMod,
+    loadTaskHubMod,
     loadNotionEditorMod,
     loadMediaHubMod,
     loadGitHubPanelMod,
@@ -138,6 +139,7 @@ const MediaHub = dynamic(() => loadMediaHubMod().then((m) => m.MediaHub), {
   ssr: false,
   loading: () => <MediaGallerySkeleton />,
 });
+const TaskHub = dynamic(() => loadTaskHubMod().then((m) => m.TaskHub), { ssr: false, loading: TabLoader });
 const ChatHub = dynamic(() => loadChatHubMod().then((m) => m.ChatHub), { ssr: false, loading: TabLoader });
 const VoiceRoomPanel = dynamic(() => loadVoiceRoomMod().then((m) => m.VoiceRoomPanel), { ssr: false });
 const GitHubPanel = dynamic(() => loadGitHubPanelMod().then((m) => m.GitHubPanel), { ssr: false, loading: TabLoader });
@@ -288,21 +290,54 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const [showNotifications, setShowNotifications] = useState(false);
   const [browserPushPerm, setBrowserPushPerm] = useState<string>("default");
   const [showInstallModal, setShowInstallModal] = useState(false);
+  const [sharedDraftText, setSharedDraftText] = useState("");
   const [showSecurity, setShowSecurity] = useState(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const viewParam = params.get("view");
-    if (!viewParam) return;
-    if (viewParam === "chat") setTab("chat");
-    else if (viewParam === "tasks") setTab("tasks");
-    else if (viewParam === "docs") setTab("doc");
-    params.delete("view");
-    const nextSearch = params.toString();
-    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
-    window.history.replaceState({}, "", nextUrl);
+    const shareParts = [params.get("share_title"), params.get("share_text"), params.get("share_url")]
+      .map((s) => (s || "").trim())
+      .filter(Boolean);
+    let mutated = false;
+    if (viewParam) {
+      if (viewParam === "chat") setTab("chat");
+      else if (viewParam === "tasks") setTab("tasks");
+      else if (viewParam === "docs") setTab("doc");
+      params.delete("view");
+      mutated = true;
+    }
+    if (shareParts.length > 0) {
+      setSharedDraftText(shareParts.join(" — "));
+      setTab("chat");
+      params.delete("share_title");
+      params.delete("share_text");
+      params.delete("share_url");
+      mutated = true;
+    }
+    if (mutated) {
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`;
+      window.history.replaceState({}, "", nextUrl);
+    }
   }, []);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined") return;
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    const totalBadge =
+      dms.reduce((sum, d) => sum + (d.unread_count || 0), 0) +
+      notifications.filter((n) => !n.read_at).length;
+    if (totalBadge > 0 && typeof nav.setAppBadge === "function") {
+      void nav.setAppBadge(totalBadge).catch(() => {});
+    } else if (totalBadge === 0 && typeof nav.clearAppBadge === "function") {
+      void nav.clearAppBadge().catch(() => {});
+    }
+  }, [dms, notifications]);
   const [securityModalTab, setSecurityModalTab] = useState<"profile" | "appearance" | "editor" | "security">("profile");
   const [showStatusPopover, setShowStatusPopover] = useState(false);
   const [showActiveRosterPopover, setShowActiveRosterPopover] = useState(false);
@@ -2805,6 +2840,8 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 mode={tab === "dm" ? "dm" : "group"}
                 selectedChannelId={selectedChatChannelId}
                 jumpToMessageRequest={chatJumpRequest}
+                initialDraftText={sharedDraftText}
+                onConsumedSharedText={() => setSharedDraftText("")}
                 currentUser={user}
                 allUsers={allUsers}
                 tasks={tasks.filter((t) => (isNotionTaskItem(t) ? canViewTasks : canViewJira))}
