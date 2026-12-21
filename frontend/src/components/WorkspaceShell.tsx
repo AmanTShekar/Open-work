@@ -11,6 +11,7 @@ import {
   FileSpreadsheet,
   FileText,
   Film,
+  Eye,
   GitBranch,
   Globe,
   Kanban,
@@ -47,6 +48,7 @@ import {
   mergePresenceSettings,
 } from "@/lib/presenceEngine";
 import { ActiveMembersList } from "./ActiveMembersList";
+import { CustomSelect } from "./CustomSelect";
 import { DocCreateModal, type DocCreateRequest } from "./DocCreateModal";
 import { RoleBadge, RoleIdentityIcon } from "./IdentityBadges";
 import { OpenWorkLogo } from "./OpenWorkLogo";
@@ -247,6 +249,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     workspace: boolean;
     docs: boolean;
   }>({ dm: false, groups: false, workspace: false, docs: false });
+  const [previewRoleId, setPreviewRoleId] = useState<string | null>(null);
   const statusTriggerRef = useRef<HTMLButtonElement>(null);
   const [inspectUserId, setInspectUserId] = useState<string>("");
   const [docCreateModal, setDocCreateModal] = useState<{
@@ -390,6 +393,16 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
     if (typeof window !== "undefined") {
       try {
         setCollapsedSidebar(window.localStorage.getItem("ow_sidebar_collapsed") === "1");
+        const rawSections = window.localStorage.getItem("ow_sidebar_sections");
+        if (rawSections) {
+          const parsed = JSON.parse(rawSections) as Partial<typeof collapsedSections>;
+          setCollapsedSections((prev) => ({
+            dm: Boolean(parsed.dm ?? prev.dm),
+            groups: Boolean(parsed.groups ?? prev.groups),
+            workspace: Boolean(parsed.workspace ?? prev.workspace),
+            docs: Boolean(parsed.docs ?? prev.docs),
+          }));
+        }
       } catch {
         // ignore storage errors
       }
@@ -725,6 +738,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   useEffect(() => {
     if (activeGroupId) {
       setMediaTaskFilter("");
+      setPreviewRoleId(null);
       setDocCreateModal((prev) => (prev.open ? { ...prev, open: false } : prev));
       loadGroupData(activeGroupId).catch(() => {});
     }
@@ -743,7 +757,15 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   }
 
   function toggleSidebarSection(key: "dm" | "groups" | "workspace" | "docs") {
-    setCollapsedSections((prev) => ({ ...prev, [key]: !prev[key] }));
+    setCollapsedSections((prev) => {
+      const next = { ...prev, [key]: !prev[key] };
+      try {
+        window.localStorage.setItem("ow_sidebar_sections", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
   }
 
   useEffect(() => {
@@ -799,23 +821,103 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
 
   const activeGroup = groups.find((g) => g.id === activeGroupId);
   const perms = activeGroup?.effective_permissions ?? 0;
-  const canManageGroup = hasPerm(perms, PERM.MANAGE_GROUP, user.is_org_owner);
-  const canAdminGroup = hasPerm(perms, PERM.ADMINISTRATOR, user.is_org_owner);
-  const canEditDocs = hasPerm(perms, PERM.EDIT_DOCS, user.is_org_owner);
-  const canManageTasks = hasPerm(perms, PERM.MANAGE_TASKS, user.is_org_owner);
-  const canViewAssets = hasPerm(perms, PERM.VIEW_ASSETS, user.is_org_owner);
-  const canAttachFiles = hasPerm(perms, PERM.ATTACH_FILES, user.is_org_owner);
-  const canEditAssets = hasPerm(perms, PERM.EDIT_ASSETS, user.is_org_owner);
-  const canSendMessages = hasPerm(perms, PERM.SEND_MESSAGES, user.is_org_owner);
+  const realCanManageRoles = hasPerm(perms, PERM.MANAGE_ROLES, user.is_org_owner);
+  const realCanAdminGroup = hasPerm(perms, PERM.ADMINISTRATOR, user.is_org_owner);
+  const previewRole =
+    previewRoleId && (realCanManageRoles || realCanAdminGroup || user.is_org_owner)
+      ? groupRoles.find((r) => r.id === previewRoleId) || null
+      : null;
+  const effectivePerms = previewRole ? previewRole.permissions : perms;
+  const effectiveIsOwner = previewRole ? false : user.is_org_owner;
+
+  const canViewGroup = hasPerm(effectivePerms, PERM.VIEW_GROUP, effectiveIsOwner);
+  const canManageGroup = hasPerm(effectivePerms, PERM.MANAGE_GROUP, effectiveIsOwner);
+  const canAdminGroup = hasPerm(effectivePerms, PERM.ADMINISTRATOR, effectiveIsOwner);
+  const canViewDocs = hasPerm(effectivePerms, PERM.VIEW_DOCS, effectiveIsOwner);
+  const canEditDocs = canViewDocs && hasPerm(effectivePerms, PERM.EDIT_DOCS, effectiveIsOwner);
+  const canViewTasks = hasPerm(effectivePerms, PERM.VIEW_TASKS, effectiveIsOwner);
+  const canManageTasks = canViewTasks && hasPerm(effectivePerms, PERM.MANAGE_TASKS, effectiveIsOwner);
+  const canViewJira = hasPerm(effectivePerms, PERM.VIEW_JIRA, effectiveIsOwner);
+  const canManageJira = canViewJira && hasPerm(effectivePerms, PERM.MANAGE_JIRA, effectiveIsOwner);
+  const canViewAssets = hasPerm(effectivePerms, PERM.VIEW_ASSETS, effectiveIsOwner);
+  const canAttachFiles = hasPerm(effectivePerms, PERM.ATTACH_FILES, effectiveIsOwner);
+  const canEditAssets = hasPerm(effectivePerms, PERM.EDIT_ASSETS, effectiveIsOwner);
+  const canViewMedia = canViewAssets || canAttachFiles || canEditAssets;
+  const canSendMessages = hasPerm(effectivePerms, PERM.SEND_MESSAGES, effectiveIsOwner);
   const myGroupMember = groupMembers.find((m) => m.user_id === user.id);
-  const myRoleName = activeGroup?.role_name || myGroupMember?.role_name || "";
-  const myRoleColor = activeGroup?.role_color || myGroupMember?.role_color || "#6366f1";
-  const myRolePosition = activeGroup?.role_position ?? myGroupMember?.role_position ?? 0;
-  const canVoiceConnect = hasPerm(perms, PERM.VOICE_CONNECT, user.is_org_owner);
-  const canGitRead = hasPerm(perms, PERM.GIT_READ, user.is_org_owner);
-  const canGitMaintain = hasPerm(perms, PERM.GIT_MAINTAIN, user.is_org_owner);
-  const canManageRoles = hasPerm(perms, PERM.MANAGE_ROLES, user.is_org_owner);
-  const canManageUsers = hasPerm(perms, PERM.MANAGE_USERS, user.is_org_owner);
+  const myRoleName = previewRole?.name || activeGroup?.role_name || myGroupMember?.role_name || "";
+  const myRoleColor = previewRole?.color || activeGroup?.role_color || myGroupMember?.role_color || "#6366f1";
+  const myRolePosition = previewRole?.position ?? activeGroup?.role_position ?? myGroupMember?.role_position ?? 0;
+  const canVoiceConnect = hasPerm(effectivePerms, PERM.VOICE_CONNECT, effectiveIsOwner);
+  const canGitRead = hasPerm(effectivePerms, PERM.GIT_READ, effectiveIsOwner);
+  const canGitMaintain = canGitRead && hasPerm(effectivePerms, PERM.GIT_MAINTAIN, effectiveIsOwner);
+  const canManageRoles = hasPerm(effectivePerms, PERM.MANAGE_ROLES, effectiveIsOwner);
+  const canManageUsers = hasPerm(effectivePerms, PERM.MANAGE_USERS, effectiveIsOwner);
+  const canViewAutomations = canManageGroup || canAdminGroup || effectiveIsOwner;
+  const canViewTrash = canViewDocs || canViewTasks || canViewJira || canViewAssets || canAdminGroup;
+
+  // Automatically leave restricted views when group role permissions or Role Preview change
+  useEffect(() => {
+    if (workspaceLoading || !activeGroup) return;
+    if (tab === "admin" && !user.is_org_owner) {
+      setTab(canViewGroup ? "chat" : "dm");
+      return;
+    }
+    const disallowed =
+      (tab === "chat" && !canViewGroup) ||
+      (tab === "tasks" && !canViewTasks) ||
+      (tab === "jira" && !canViewJira) ||
+      (tab === "doc" && !canViewDocs) ||
+      (tab === "media" && !canViewMedia) ||
+      (tab === "git" && !canGitRead) ||
+      (tab === "automations" && !canViewAutomations) ||
+      (tab === "trash" && !canViewTrash);
+    if (!disallowed) return;
+    if (tab === "jira" && canViewTasks) {
+      setTab("tasks");
+    } else if (tab === "tasks" && canViewJira) {
+      setTab("jira");
+    } else if (canViewGroup) {
+      setTab("chat");
+    } else if (canViewTasks) {
+      setTab("tasks");
+    } else if (canViewJira) {
+      setTab("jira");
+    } else if (canViewDocs) {
+      setTab("doc");
+    } else {
+      setTab("dm");
+    }
+  }, [
+    workspaceLoading,
+    activeGroup,
+    tab,
+    user.is_org_owner,
+    canViewGroup,
+    canViewTasks,
+    canViewJira,
+    canViewDocs,
+    canViewMedia,
+    canGitRead,
+    canViewAutomations,
+    canViewTrash,
+  ]);
+
+  const visibleSearchResults = useMemo(
+    () =>
+      searchResults.filter((hit) => {
+        if (hit.kind === "page") return canViewDocs;
+        if (hit.kind === "asset") return canViewMedia;
+        if (hit.kind === "git_repo") return canGitRead;
+        if (hit.kind === "task") {
+          const matched = tasks.find((t) => t.id === hit.id);
+          if (matched) return isNotionTaskItem(matched) ? canViewTasks : canViewJira;
+          return canViewTasks || canViewJira;
+        }
+        return true;
+      }),
+    [searchResults, tasks, canViewDocs, canViewMedia, canGitRead, canViewTasks, canViewJira]
+  );
 
   const { resetAutoStatus } = usePresenceAutomation({
     user,
@@ -1050,25 +1152,31 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       }
       const matched = tasks.find((t) => t.id === hit.id);
       const isJiraHeavy = matched ? !isNotionTaskItem(matched) : false;
+      if (isJiraHeavy && !canViewJira && !canViewTasks) return;
+      if (!isJiraHeavy && !canViewTasks && !canViewJira) return;
       setTaskFocusRequest({ issueId: hit.id, seq: Date.now() });
-      setTab(isJiraHeavy ? "jira" : "tasks");
+      setTab(isJiraHeavy && canViewJira ? "jira" : canViewTasks ? "tasks" : "jira");
       return;
     }
     if (hit.work_group_id && hit.work_group_id !== activeGroupId) {
       setActiveGroupId(hit.work_group_id);
       if (hit.kind === "page") {
+        if (!canViewDocs) return;
         await loadGroupData(hit.work_group_id, hit.id);
         setTab("doc");
         return;
       }
     }
     if (hit.kind === "page") {
+      if (!canViewDocs) return;
       await openPage(hit.id);
     } else if (hit.kind === "asset") {
+      if (!canViewMedia) return;
       setTab("media");
     } else if (hit.kind === "git_repo") {
+      if (!canGitRead) return;
       setTab("git");
-    } else {
+    } else if (canViewDocs) {
       setTab("doc");
     }
   }
@@ -1352,43 +1460,49 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               {activeGroup && (
                 <>
                   <div className="w-8 h-px bg-zinc-800 my-1" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedChatChannelId(channelByGroupRef.current[activeGroup.id] || "");
-                      setTab("chat");
-                    }}
-                    aria-current={tab === "chat" ? "page" : undefined}
-                    title="Channels & Voice"
-                    aria-label="Channels & Voice"
-                    style={navHighlightStyle(tab === "chat")}
-                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                  >
-                    <MessageSquare className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTab("tasks")}
-                    aria-current={tab === "tasks" ? "page" : undefined}
-                    title={`Tasks & Deadlines (${tasks.filter((t) => isNotionTaskItem(t) && t.status !== "done").length})`}
-                    aria-label="Tasks & Deadlines"
-                    style={navHighlightStyle(tab === "tasks")}
-                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                  >
-                    <ListTodo className="w-5 h-5 text-emerald-400" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTab("jira")}
-                    aria-current={tab === "jira" ? "page" : undefined}
-                    title="Jira Board & Sprints"
-                    aria-label="Jira Board & Sprints"
-                    style={navHighlightStyle(tab === "jira")}
-                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                  >
-                    <Kanban className="w-5 h-5 text-sky-400" />
-                  </button>
-                  {(canViewAssets || canAttachFiles || canEditAssets) && (
+                  {canViewGroup && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedChatChannelId(channelByGroupRef.current[activeGroup.id] || "");
+                        setTab("chat");
+                      }}
+                      aria-current={tab === "chat" ? "page" : undefined}
+                      title="Channels & Voice"
+                      aria-label="Channels & Voice"
+                      style={navHighlightStyle(tab === "chat")}
+                      className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <MessageSquare className="w-5 h-5" />
+                    </button>
+                  )}
+                  {canViewTasks && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("tasks")}
+                      aria-current={tab === "tasks" ? "page" : undefined}
+                      title={`Tasks & Deadlines (${tasks.filter((t) => isNotionTaskItem(t) && t.status !== "done").length})`}
+                      aria-label="Tasks & Deadlines"
+                      style={navHighlightStyle(tab === "tasks")}
+                      className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <ListTodo className="w-5 h-5 text-emerald-400" />
+                    </button>
+                  )}
+                  {canViewJira && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("jira")}
+                      aria-current={tab === "jira" ? "page" : undefined}
+                      title="Jira Board & Sprints"
+                      aria-label="Jira Board & Sprints"
+                      style={navHighlightStyle(tab === "jira")}
+                      className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <Kanban className="w-5 h-5 text-sky-400" />
+                    </button>
+                  )}
+                  {canViewMedia && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1417,28 +1531,32 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                       <GitBranch className="w-5 h-5 text-amber-400" />
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => setTab("roles")}
-                    aria-current={tab === "roles" ? "page" : undefined}
-                    title="Roles & Members"
-                    aria-label="Roles & Members"
-                    style={navHighlightStyle(tab === "roles")}
-                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                  >
-                    <Users className="w-5 h-5 text-sky-400" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setTab("trash")}
-                    aria-current={tab === "trash" ? "page" : undefined}
-                    title="30-Day Trash"
-                    aria-label="30-Day Trash"
-                    style={navHighlightStyle(tab === "trash")}
-                    className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                  >
-                    <Trash2 className="w-5 h-5 text-zinc-300" />
-                  </button>
+                  {(canManageRoles || canManageUsers || canViewGroup || realCanManageRoles) && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("roles")}
+                      aria-current={tab === "roles" ? "page" : undefined}
+                      title="Roles & Members"
+                      aria-label="Roles & Members"
+                      style={navHighlightStyle(tab === "roles")}
+                      className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <Users className="w-5 h-5 text-sky-400" />
+                    </button>
+                  )}
+                  {canViewTrash && (
+                    <button
+                      type="button"
+                      onClick={() => setTab("trash")}
+                      aria-current={tab === "trash" ? "page" : undefined}
+                      title="30-Day Trash"
+                      aria-label="30-Day Trash"
+                      style={navHighlightStyle(tab === "trash")}
+                      className="w-12 h-11 rounded-xl border border-transparent flex items-center justify-center transition hover:bg-zinc-800/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                    >
+                      <Trash2 className="w-5 h-5 text-zinc-300" />
+                    </button>
+                  )}
                 </>
               )}
 
@@ -1636,23 +1754,27 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                       placeholder="Group name (e.g. Creative)"
                       className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-[13px] text-zinc-100 placeholder:text-zinc-500"
                     />
-                    <select
+                    <CustomSelect
+                      size="sm"
+                      ariaLabel="Group visibility"
                       value={newGroupVis}
-                      onChange={(e) => setNewGroupVis(e.target.value as "open" | "private")}
-                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[13px] text-zinc-100"
-                    >
-                      <option value="open">Open (All company)</option>
-                      <option value="private">Private (Invite only)</option>
-                    </select>
-                    <select
+                      onChange={(val) => setNewGroupVis(val as "open" | "private")}
+                      options={[
+                        { value: "open", label: "Open (All company)" },
+                        { value: "private", label: "Private (Invite only)" },
+                      ]}
+                    />
+                    <CustomSelect
+                      size="sm"
+                      ariaLabel="Group starter pack"
                       value={newGroupPack}
-                      onChange={(e) => setNewGroupPack(e.target.value as "" | "engineering" | "creative")}
-                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-[13px] text-zinc-100"
-                    >
-                      <option value="">Starter Pack: Basic</option>
-                      <option value="engineering">Pack: Engineering Sprint & Bug Docs</option>
-                      <option value="creative">Pack: Creative Video & Shoot Checklist</option>
-                    </select>
+                      onChange={(val) => setNewGroupPack(val as "" | "engineering" | "creative")}
+                      options={[
+                        { value: "", label: "Starter Pack: Basic" },
+                        { value: "engineering", label: "Pack: Engineering Sprint & Bug Docs" },
+                        { value: "creative", label: "Pack: Creative Video & Shoot Checklist" },
+                      ]}
+                    />
                     <button type="submit" className="w-full rounded-lg bg-white hover:bg-zinc-200 py-1.5 text-[13px] font-semibold text-zinc-950 transition">
                       Create Group
                     </button>
@@ -1704,6 +1826,40 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 </div>
               </>
             )}
+
+            {collapsedSections.groups && groups.length > 0 && (
+              <div className="flex items-center gap-1.5 px-1">
+                <CustomSelect
+                  size="xs"
+                  ariaLabel="Switch active work group"
+                  value={activeGroupId}
+                  onChange={(nextId) => {
+                    setActiveGroupId(nextId);
+                    setSelectedChatChannelId(channelByGroupRef.current[nextId] || "");
+                    setTab("chat");
+                    setMobileMenuOpen(false);
+                  }}
+                  options={groups.map((g) => ({
+                    value: g.id,
+                    label: g.name,
+                    badge: g.visibility === "private" ? "Private" : undefined,
+                    dotColor: g.role_color || undefined,
+                  }))}
+                  className="flex-1 min-w-0"
+                />
+                {activeGroup && canManageGroup && (
+                  <button
+                    type="button"
+                    onClick={openGroupSettingsModal}
+                    aria-label="Work Group Settings"
+                    title="Work Group Settings"
+                    className="p-1.5 min-h-[28px] min-w-[28px] inline-flex items-center justify-center rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white transition shrink-0"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Active Group Navigation */}
@@ -1725,68 +1881,76 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 </button>
                 {!collapsedSections.workspace && (
                   <>
-                    <button
-                      onClick={() => {
-                        if (activeGroup) {
-                          setSelectedChatChannelId(channelByGroupRef.current[activeGroup.id] || "");
-                        }
-                        setTab("chat");
-                        setMobileMenuOpen(false);
-                      }}
-                      aria-current={tab === "chat" ? "page" : undefined}
-                      style={navHighlightStyle(tab === "chat")}
-                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                    >
-                      <MessageSquare className="w-4 h-4 shrink-0" style={{ color: tab === "chat" ? presencePrefs.active_color : undefined }} /> Channels &amp; Voice
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowRightSideChat((v) => !v)}
-                      aria-pressed={showRightSideChat}
-                      style={navHighlightStyle(showRightSideChat)}
-                      className="w-full min-h-[38px] flex items-center justify-between gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                      title="Show channel messages on the right side while working"
-                    >
-                      <span className="inline-flex items-center gap-2.5">
-                        <MessageCircle className="w-4 h-4 text-emerald-400" /> Side Chat Panel
-                      </span>
-                      <span
-                        style={
-                          showRightSideChat
-                            ? { backgroundColor: `${presencePrefs.active_color}2e`, color: presencePrefs.active_color }
-                            : undefined
-                        }
-                        className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${showRightSideChat ? "" : "text-zinc-300 bg-zinc-900"}`}
+                    {canViewGroup && (
+                      <>
+                        <button
+                          onClick={() => {
+                            if (activeGroup) {
+                              setSelectedChatChannelId(channelByGroupRef.current[activeGroup.id] || "");
+                            }
+                            setTab("chat");
+                            setMobileMenuOpen(false);
+                          }}
+                          aria-current={tab === "chat" ? "page" : undefined}
+                          style={navHighlightStyle(tab === "chat")}
+                          className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                        >
+                          <MessageSquare className="w-4 h-4 shrink-0" style={{ color: tab === "chat" ? presencePrefs.active_color : undefined }} /> Channels &amp; Voice
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowRightSideChat((v) => !v)}
+                          aria-pressed={showRightSideChat}
+                          style={navHighlightStyle(showRightSideChat)}
+                          className="w-full min-h-[38px] flex items-center justify-between gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                          title="Show channel messages on the right side while working"
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <MessageCircle className="w-4 h-4 text-emerald-400" /> Side Chat Panel
+                          </span>
+                          <span
+                            style={
+                              showRightSideChat
+                                ? { backgroundColor: `${presencePrefs.active_color}2e`, color: presencePrefs.active_color }
+                                : undefined
+                            }
+                            className={`text-[11px] font-medium px-2 py-0.5 rounded-md ${showRightSideChat ? "" : "text-zinc-300 bg-zinc-900"}`}
+                          >
+                            {showRightSideChat ? "On" : "Off"}
+                          </span>
+                        </button>
+                      </>
+                    )}
+                    {canViewTasks && (
+                      <button
+                        onClick={() => {
+                          setTab("tasks");
+                          setMobileMenuOpen(false);
+                        }}
+                        aria-current={tab === "tasks" ? "page" : undefined}
+                        style={navHighlightStyle(tab === "tasks")}
+                        className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                       >
-                        {showRightSideChat ? "On" : "Off"}
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        setTab("tasks");
-                        setMobileMenuOpen(false);
-                      }}
-                      aria-current={tab === "tasks" ? "page" : undefined}
-                      style={navHighlightStyle(tab === "tasks")}
-                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                    >
-                      <ListTodo className="w-4 h-4 text-emerald-400" /> Tasks &amp; Deadlines
-                      <span className="ml-auto text-xs font-mono text-zinc-300">
-                        {tasks.filter((t) => isNotionTaskItem(t) && t.status !== "done").length}
-                      </span>
-                    </button>
-                    <button
-                      onClick={() => {
-                        setTab("jira");
-                        setMobileMenuOpen(false);
-                      }}
-                      aria-current={tab === "jira" ? "page" : undefined}
-                      style={navHighlightStyle(tab === "jira")}
-                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                    >
-                      <Kanban className="w-4 h-4 text-sky-400" /> Jira Board &amp; Sprints
-                    </button>
-                    {(canViewAssets || canAttachFiles || canEditAssets) && (
+                        <ListTodo className="w-4 h-4 text-emerald-400" /> Tasks &amp; Deadlines
+                        <span className="ml-auto text-xs font-mono text-zinc-300">
+                          {tasks.filter((t) => isNotionTaskItem(t) && t.status !== "done").length}
+                        </span>
+                      </button>
+                    )}
+                    {canViewJira && (
+                      <button
+                        onClick={() => {
+                          setTab("jira");
+                          setMobileMenuOpen(false);
+                        }}
+                        aria-current={tab === "jira" ? "page" : undefined}
+                        style={navHighlightStyle(tab === "jira")}
+                        className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                      >
+                        <Kanban className="w-4 h-4 text-sky-400" /> Jira Board &amp; Sprints
+                      </button>
+                    )}
+                    {canViewMedia && (
                       <button
                         onClick={() => {
                           setMediaTaskFilter("");
@@ -1813,44 +1977,51 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                         <GitBranch className="w-4 h-4 text-amber-400" /> Git &amp; Repos
                       </button>
                     )}
-                    <button
-                      onClick={() => {
-                        setTab("automations");
-                        setMobileMenuOpen(false);
-                      }}
-                      aria-current={tab === "automations" ? "page" : undefined}
-                      style={navHighlightStyle(tab === "automations")}
-                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                    >
-                      <Zap className="w-4 h-4 text-amber-300" /> Automations
-                    </button>
-                    <button
-                      onClick={() => {
-                        setTab("roles");
-                        setMobileMenuOpen(false);
-                      }}
-                      aria-current={tab === "roles" ? "page" : undefined}
-                      style={navHighlightStyle(tab === "roles")}
-                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                    >
-                      <Users className="w-4 h-4 text-sky-400" /> Roles &amp; Members
-                    </button>
-                    <button
-                      onClick={() => {
-                        setTab("trash");
-                        setMobileMenuOpen(false);
-                      }}
-                      aria-current={tab === "trash" ? "page" : undefined}
-                      style={navHighlightStyle(tab === "trash")}
-                      className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-                    >
-                      <Trash2 className="w-4 h-4 text-zinc-300" /> 30-Day Trash
-                    </button>
+                    {canViewAutomations && (
+                      <button
+                        onClick={() => {
+                          setTab("automations");
+                          setMobileMenuOpen(false);
+                        }}
+                        aria-current={tab === "automations" ? "page" : undefined}
+                        style={navHighlightStyle(tab === "automations")}
+                        className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                      >
+                        <Zap className="w-4 h-4 text-amber-300" /> Automations
+                      </button>
+                    )}
+                    {(canManageRoles || canManageUsers || canViewGroup || realCanManageRoles) && (
+                      <button
+                        onClick={() => {
+                          setTab("roles");
+                          setMobileMenuOpen(false);
+                        }}
+                        aria-current={tab === "roles" ? "page" : undefined}
+                        style={navHighlightStyle(tab === "roles")}
+                        className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                      >
+                        <Users className="w-4 h-4 text-sky-400" /> Roles &amp; Members
+                      </button>
+                    )}
+                    {canViewTrash && (
+                      <button
+                        onClick={() => {
+                          setTab("trash");
+                          setMobileMenuOpen(false);
+                        }}
+                        aria-current={tab === "trash" ? "page" : undefined}
+                        style={navHighlightStyle(tab === "trash")}
+                        className="w-full min-h-[38px] flex items-center gap-2.5 rounded-xl border border-transparent px-3 py-2 text-[13.5px] font-medium transition hover:bg-zinc-800/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+                      >
+                        <Trash2 className="w-4 h-4 text-zinc-300" /> 30-Day Trash
+                      </button>
+                    )}
                   </>
                 )}
               </div>
 
               {/* Docs & Sheets Tree */}
+              {canViewDocs && (
               <div>
                 <div className="flex items-center justify-between px-2 mb-2">
                   <button
@@ -1922,6 +2093,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   </div>
                 )}
               </div>
+              )}
             </>
           )}
 
@@ -2357,7 +2529,44 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           </div>
         </div>
         <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
-        <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0">
+        <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 flex flex-col">
+        {previewRole && activeGroup && (
+          <div
+            role="status"
+            className="px-4 py-2 border-b border-indigo-500/35 bg-indigo-500/12 flex flex-wrap items-center justify-between gap-2 text-xs text-indigo-100 shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Eye className="w-4 h-4 text-indigo-300 shrink-0" />
+              <span className="truncate">
+                Viewing <strong className="text-white">{activeGroup.name}</strong> as role{" "}
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-0.5 font-semibold text-white mx-0.5">
+                  <span
+                    className="w-2 h-2 rounded-full shrink-0"
+                    style={{ backgroundColor: previewRole.color || "#6366f1" }}
+                  />
+                  {previewRole.name}
+                </span>
+                — hidden sections reflect what members in this role can access.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTab("roles")}
+                className="rounded-lg border border-indigo-400/35 bg-indigo-500/15 hover:bg-indigo-500/25 px-2.5 py-1 text-[11px] font-medium text-indigo-100 transition"
+              >
+                Roles &amp; Access
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewRoleId(null)}
+                className="rounded-lg bg-white hover:bg-zinc-200 px-2.5 py-1 text-[11px] font-semibold text-zinc-950 transition"
+              >
+                Exit Role Preview
+              </button>
+            </div>
+          </div>
+        )}
         {workspaceLoading && groups.length === 0 ? (
           <OpenWorkStatusScreen
             fullScreen={false}
@@ -2405,7 +2614,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           </div>
         ) : (
           <>
-            {((tab === "chat" && activeGroup) || tab === "dm") && (
+            {((tab === "chat" && activeGroup && canViewGroup) || tab === "dm") && (
               <ChatHub
                 groupId={activeGroup?.id || groups[0]?.id || ""}
                 mode={tab === "dm" ? "dm" : "group"}
@@ -2413,14 +2622,19 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 jumpToMessageRequest={chatJumpRequest}
                 currentUser={user}
                 allUsers={allUsers}
-                tasks={tasks}
-                pages={pages}
+                tasks={tasks.filter((t) => (isNotionTaskItem(t) ? canViewTasks : canViewJira))}
+                pages={canViewDocs ? pages : []}
                 members={groupMembers}
                 roles={groupRoles}
                 canManageChannels={canManageGroup}
                 canSendMessages={tab === "dm" ? true : canSendMessages}
                 canAttachFiles={tab === "dm" ? Boolean(activeGroup || groups[0]) : canAttachFiles}
                 canEditDocs={canEditDocs}
+                canViewTasks={canViewTasks}
+                canViewJira={canViewJira}
+                canViewDocs={canViewDocs}
+                canViewMedia={canViewMedia}
+                canViewGit={canGitRead}
                 canVoiceConnect={tab === "dm" ? true : canVoiceConnect}
                 activeVoiceChannelId={activeVoiceChannel?.id || null}
                 speakingUserIds={speakingUserIds}
@@ -2436,13 +2650,21 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   }
                 }}
                 onDMsUpdated={setDms}
-                onOpenTasks={(target) => setTab(target === "jira" ? "jira" : "tasks")}
-                onOpenMedia={(taskId) => {
-                  setMediaTaskFilter(taskId || "");
-                  setTab("media");
+                onOpenTasks={(target) => {
+                  if (target === "jira" && canViewJira) setTab("jira");
+                  else if (canViewTasks) setTab("tasks");
+                  else if (canViewJira) setTab("jira");
                 }}
-                onOpenGit={() => setTab("git")}
-                onOpenPage={(pageId) => openPage(pageId)}
+                onOpenMedia={
+                  canViewMedia
+                    ? (taskId) => {
+                        setMediaTaskFilter(taskId || "");
+                        setTab("media");
+                      }
+                    : undefined
+                }
+                onOpenGit={canGitRead ? () => setTab("git") : undefined}
+                onOpenPage={canViewDocs ? (pageId) => openPage(pageId) : undefined}
                 onCreatePage={canEditDocs ? () => openDocCreateModal(null, "all", "blank-doc") : undefined}
                 onOpenGlobalSearch={() => setShowPalette(true)}
                 onPopOutDM={(ch) => {
@@ -2459,7 +2681,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               />
             )}
 
-            {tab === "doc" && activeGroup && (
+            {tab === "doc" && activeGroup && canViewDocs && (
               activePage ? (
                 activePage.doc_type === "sheet" ? (
                   <SpreadsheetEditor
@@ -2469,7 +2691,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     pages={pages}
                     roles={groupRoles}
                     canEdit={canEditDocs && activePage.can_edit !== false}
-                    canConfigureAccess={Boolean(activePage.is_author || canAdminGroup || user.is_org_owner)}
+                    canConfigureAccess={Boolean((activePage.is_author || canAdminGroup || effectiveIsOwner) && !previewRole)}
                     onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "sheet", "blank-sheet") : undefined}
                     onOpenEditorSettings={() => {
                       setSecurityModalTab("editor");
@@ -2497,9 +2719,9 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     pages={pages}
                     roles={groupRoles}
                     canEdit={canEditDocs && activePage.can_edit !== false}
-                    canConfigureAccess={Boolean(activePage.is_author || canAdminGroup || user.is_org_owner)}
+                    canConfigureAccess={Boolean((activePage.is_author || canAdminGroup || effectiveIsOwner) && !previewRole)}
                     users={allUsers}
-                    pageTasks={tasks}
+                    pageTasks={tasks.filter((t) => (isNotionTaskItem(t) ? canViewTasks : canViewJira))}
                     canManageTasks={canManageTasks}
                     onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "doc", "blank-doc") : undefined}
                     onOpenEditorSettings={() => {
@@ -2568,29 +2790,37 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               )
             )}
 
-            {(tab === "tasks" || tab === "jira") && activeGroup && (
+            {((tab === "tasks" && canViewTasks) || (tab === "jira" && canViewJira)) && activeGroup && (
               <TaskHub
                 groupId={activeGroup.id}
                 mode={tab === "jira" ? "jira" : "notion"}
                 tasks={tasks}
                 users={allUsers}
-                canManage={canManageTasks}
+                canManage={tab === "jira" ? canManageJira : canManageTasks}
                 focusIssueRequest={taskFocusRequest}
                 onTasksChanged={() => api.listTasks(activeGroup.id).then((r) => setTasks(r.tasks))}
-                onSwitchMode={(nextMode) => setTab(nextMode === "jira" ? "jira" : "tasks")}
-                onOpenDoc={(pageId) => openPage(pageId)}
-                onOpenTaskMedia={(taskId) => {
-                  setMediaTaskFilter(taskId);
-                  setTab("media");
-                }}
+                onSwitchMode={
+                  (tab === "jira" ? canViewTasks : canViewJira)
+                    ? (nextMode) => setTab(nextMode === "jira" ? "jira" : "tasks")
+                    : undefined
+                }
+                onOpenDoc={canViewDocs ? (pageId) => openPage(pageId) : undefined}
+                onOpenTaskMedia={
+                  canViewMedia
+                    ? (taskId) => {
+                        setMediaTaskFilter(taskId);
+                        setTab("media");
+                      }
+                    : undefined
+                }
               />
             )}
 
-            {tab === "media" && activeGroup && (
+            {tab === "media" && activeGroup && canViewMedia && (
               <MediaHub
                 key={`${activeGroup.id}-${mediaTaskFilter}`}
                 groupId={activeGroup.id}
-                tasks={tasks}
+                tasks={tasks.filter((t) => (isNotionTaskItem(t) ? canViewTasks : canViewJira))}
                 channels={groupChannels}
                 roles={groupRoles}
                 members={groupMembers}
@@ -2610,7 +2840,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
               />
             )}
 
-            {tab === "automations" && activeGroup && (
+            {tab === "automations" && activeGroup && canViewAutomations && (
               <AutomationHub groupId={activeGroup.id} canManage={canManageGroup} />
             )}
 
@@ -2620,14 +2850,16 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 permissionCatalog={permCatalog}
                 allUsers={allUsers}
                 currentUserId={user.id}
-                canManageRoles={canManageRoles}
+                canManageRoles={realCanManageRoles}
                 canManageUsers={canManageUsers}
+                previewRoleId={previewRoleId}
+                onPreviewRole={(rid) => setPreviewRoleId(rid)}
                 onStartDM={(uid) => handleStartDMWithUser([uid])}
                 onChanged={() => loadWorkspace().then(() => loadGroupData(activeGroup.id))}
               />
             )}
 
-            {tab === "trash" && activeGroup && (
+            {tab === "trash" && activeGroup && canViewTrash && (
               <TrashPagesView
                 groupId={activeGroup.id}
                 onRestored={() => loadGroupData(activeGroup.id)}
@@ -2658,7 +2890,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           </>
         )}
         </main>
-        {showRightSideChat && activeGroup && groupChannels.length > 0 && (
+        {showRightSideChat && activeGroup && canViewGroup && groupChannels.length > 0 && (
           <WorkspaceSideChat
             channels={groupChannels}
             initialChannelId={channelByGroupRef.current[activeGroup.id] || ""}
@@ -2841,14 +3073,16 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
             </div>
             <div>
               <label className="block text-xs text-zinc-400 mb-1">Visibility</label>
-              <select
+              <CustomSelect
+                size="sm"
+                ariaLabel="Edit group visibility"
                 value={editGroupVis}
-                onChange={(e) => setEditGroupVis(e.target.value as "open" | "private")}
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-sm"
-              >
-                <option value="open">Open (All company members)</option>
-                <option value="private">Private (Invite only)</option>
-              </select>
+                onChange={(val) => setEditGroupVis(val as "open" | "private")}
+                options={[
+                  { value: "open", label: "Open (All company members)" },
+                  { value: "private", label: "Private (Invite only)" },
+                ]}
+              />
             </div>
             <div className="flex items-center justify-between pt-2">
               <button
@@ -2927,13 +3161,13 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 onKeyDown={(e) => {
                   if (e.key === "ArrowDown") {
                     e.preventDefault();
-                    setPaletteIndex((i) => Math.min(Math.max(0, searchResults.length - 1), i + 1));
+                    setPaletteIndex((i) => Math.min(Math.max(0, visibleSearchResults.length - 1), i + 1));
                   } else if (e.key === "ArrowUp") {
                     e.preventDefault();
                     setPaletteIndex((i) => Math.max(0, i - 1));
-                  } else if (e.key === "Enter" && searchResults[paletteIndex]) {
+                  } else if (e.key === "Enter" && visibleSearchResults[paletteIndex]) {
                     e.preventDefault();
-                    void handlePaletteSelect(searchResults[paletteIndex]);
+                    void handlePaletteSelect(visibleSearchResults[paletteIndex]);
                   }
                 }}
                 aria-label="Search across docs, messages, issues, files, people, and repos"
@@ -2954,12 +3188,12 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                 [
                   ["", "All"],
                   ["message", "Messages"],
-                  ["page", "Docs & Sheets"],
-                  ["task", "Issues"],
-                  ["asset", "Media & Files"],
+                  ...(canViewDocs ? ([["page", "Docs & Sheets"]] as const) : []),
+                  ...(canViewTasks || canViewJira ? ([["task", "Issues"]] as const) : []),
+                  ...(canViewMedia ? ([["asset", "Media & Files"]] as const) : []),
                   ["user", "People"],
                   ["channel", "Channels"],
-                  ["git_repo", "Git Repos"],
+                  ...(canGitRead ? ([["git_repo", "Git Repos"]] as const) : []),
                 ] as const
               ).map(([kindKey, label]) => (
                 <button
@@ -2994,7 +3228,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   <span className="text-zinc-400 capitalize text-xs">{g.visibility}</span>
                 </button>
               ))}
-              {searchResults.map((hit, idx) => {
+              {visibleSearchResults.map((hit, idx) => {
                 const meta = getSearchKindMeta(hit.kind);
                 const snippetParts = parseSnippetHighlights(hit.snippet);
                 const isSelected = idx === paletteIndex;
@@ -3033,7 +3267,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                   </button>
                 );
               })}
-              {paletteQuery.trim() !== "" && !paletteSearching && searchResults.length === 0 && (
+              {paletteQuery.trim() !== "" && !paletteSearching && visibleSearchResults.length === 0 && (
                 <p className="px-3 py-8 text-center text-zinc-400">
                   No full-text matches found for &ldquo;{paletteQuery}&rdquo;.
                 </p>

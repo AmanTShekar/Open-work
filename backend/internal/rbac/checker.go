@@ -105,3 +105,11 @@ func RequireGroupPerm(ctx context.Context, pool *pgxpool.Pool, groupID, userID s
 	}
 	return nil
 }
+
+// HasAny reports whether bitmask satisfies at least one bit in candidateMask (or Administrator/OrgOwner override).
+func HasAny(bitmask int64, candidateMask int64, isOrgOwner bool) bool {
+	if isOrgOwner || (bitmask&PermAdministrator) != 0 {
+		return true
+	}
+	return (bitmask & candidateMask) != 0
+}

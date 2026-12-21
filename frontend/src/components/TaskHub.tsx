@@ -39,6 +39,7 @@ import {
   getVisibleTaskTags,
   isNotionTaskItem,
 } from "@/lib/notionTasks";
+import { CustomSelect } from "./CustomSelect";
 import {
   DEFAULT_JIRA_FILTERS,
   ISSUE_TYPE_META,
@@ -669,21 +670,16 @@ export function TaskHub({
         )}
 
         <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-zinc-800/80">
-          <select
-            aria-label={`Status for ${t.code} ${t.title}`}
+          <CustomSelect
+            ariaLabel={`Status for ${t.code} ${t.title}`}
             disabled={!canManage}
+            stopPropagation
+            size="xs"
             value={t.status}
-            onClick={(e) => e.stopPropagation()}
-            onChange={(e) => {
-              e.stopPropagation();
-              moveStatus(t.id, e.target.value as TaskStatus);
-            }}
-            className="rounded-lg bg-zinc-900 border border-zinc-800 px-2 py-1 text-xs font-medium text-zinc-100 focus:border-zinc-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
-          >
-            {COLUMNS.map((c) => (
-              <option key={c.key} value={c.key}>{c.label}</option>
-            ))}
-          </select>
+            onChange={(val) => moveStatus(t.id, val as TaskStatus)}
+            options={COLUMNS.map((c) => ({ value: c.key, label: c.label }))}
+            minMenuWidth={150}
+          />
           <div className="flex items-center gap-1">
             {t.external_jira_url && (
               <a
@@ -1154,31 +1150,33 @@ export function TaskHub({
           <span className={`border px-2.5 py-0.5 rounded-full uppercase text-[10px] font-semibold ${PRIORITY_BADGE[t.priority]}`}>
             {t.priority}
           </span>
-          <select
-            aria-label={`Change status for ${t.code}`}
+          <CustomSelect
+            ariaLabel={`Change status for ${t.code}`}
             disabled={!canManage}
+            size="xs"
             value={t.status}
-            onChange={(e) => moveStatus(t.id, e.target.value as TaskStatus)}
-            className="rounded-xl border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
-          >
-            {COLUMNS.map((c) => (
-              <option key={c.key} value={c.key}>{c.label}</option>
-            ))}
-          </select>
+            onChange={(val) => moveStatus(t.id, val as TaskStatus)}
+            options={COLUMNS.map((c) => ({ value: c.key, label: c.label }))}
+            minMenuWidth={148}
+          />
           {canManage && (
-            <select
-              aria-label={`Assign ${t.code} to sprint`}
+            <CustomSelect
+              ariaLabel={`Assign ${t.code} to sprint`}
+              size="xs"
               value={t.sprint_id || ""}
-              onChange={(e) => assignToSprint(t.id, e.target.value)}
-              className="rounded-xl border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-zinc-500 focus:outline-none"
-            >
-              <option value="">Backlog</option>
-              {sprints
-                .filter((s) => s.status !== "completed")
-                .map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
-                ))}
-            </select>
+              onChange={(val) => assignToSprint(t.id, val)}
+              options={[
+                { value: "", label: "Backlog" },
+                ...sprints
+                  .filter((s) => s.status !== "completed")
+                  .map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                    badge: s.status,
+                  })),
+              ]}
+              minMenuWidth={185}
+            />
           )}
           <button
             type="button"
@@ -1417,86 +1415,98 @@ export function TaskHub({
           </div>
 
           {mode === "notion" && (
-            <select
-              aria-label="Filter by task status"
+            <CustomSelect
+              ariaLabel="Filter by task status"
+              size="sm"
               value={notionStatusFilter}
-              onChange={(e) => setNotionStatusFilter(e.target.value as "" | TaskStatus)}
-              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-            >
-              <option value="">All Statuses</option>
-              {COLUMNS.map((c) => (
-                <option key={c.key} value={c.key}>{c.label}</option>
-              ))}
-            </select>
+              onChange={(val) => setNotionStatusFilter(val as "" | TaskStatus)}
+              options={[
+                { value: "", label: "All Statuses" },
+                ...COLUMNS.map((c) => ({ value: c.key, label: c.label })),
+              ]}
+              className="min-w-[140px]"
+            />
           )}
 
           {mode === "jira" && (
-            <select
-              aria-label="Filter by issue type"
+            <CustomSelect
+              ariaLabel="Filter by issue type"
+              size="sm"
               value={filters.issueType}
-              onChange={(e) => setFilters((f) => ({ ...f, issueType: e.target.value as "" | IssueType }))}
-              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-            >
-              <option value="">All Types</option>
-              {ISSUE_TYPE_META.map((it) => (
-                <option key={it.type} value={it.type}>{it.label}</option>
-              ))}
-            </select>
+              onChange={(val) => setFilters((f) => ({ ...f, issueType: val as "" | IssueType }))}
+              options={[
+                { value: "", label: "All Types" },
+                ...ISSUE_TYPE_META.map((it) => ({ value: it.type, label: it.label })),
+              ]}
+              className="min-w-[130px]"
+            />
           )}
 
-          <select
-            aria-label="Filter by priority"
+          <CustomSelect
+            ariaLabel="Filter by priority"
+            size="sm"
             value={filters.priority}
-            onChange={(e) => setFilters((f) => ({ ...f, priority: e.target.value as "" | TaskPriority }))}
-            className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-          >
-            <option value="">All Priorities</option>
-            <option value="urgent">Urgent</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-          </select>
+            onChange={(val) => setFilters((f) => ({ ...f, priority: val as "" | TaskPriority }))}
+            options={[
+              { value: "", label: "All Priorities" },
+              { value: "urgent", label: "Urgent", dotClass: "bg-red-400" },
+              { value: "high", label: "High", dotClass: "bg-amber-400" },
+              { value: "medium", label: "Medium", dotClass: "bg-sky-400" },
+              { value: "low", label: "Low", dotClass: "bg-zinc-400" },
+            ]}
+            className="min-w-[135px]"
+          />
 
-          <select
-            aria-label="Filter by assignee"
+          <CustomSelect
+            ariaLabel="Filter by assignee"
+            size="sm"
+            searchable="auto"
             value={filters.assigneeId}
-            onChange={(e) => setFilters((f) => ({ ...f, assigneeId: e.target.value }))}
-            className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-          >
-            <option value="">All Assignees</option>
-            <option value="__unassigned__">Unassigned</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>@{u.username}</option>
-            ))}
-          </select>
+            onChange={(val) => setFilters((f) => ({ ...f, assigneeId: val }))}
+            options={[
+              { value: "", label: "All Assignees" },
+              { value: "__unassigned__", label: "Unassigned" },
+              ...users.map((u) => ({
+                value: u.id,
+                label: `@${u.username}`,
+                description: u.display_name,
+              })),
+            ]}
+            className="min-w-[155px]"
+          />
 
           {mode === "jira" && epics.length > 0 && (
-            <select
-              aria-label="Filter by Epic"
+            <CustomSelect
+              ariaLabel="Filter by Epic"
+              size="sm"
+              searchable="auto"
               value={filters.epicId}
-              onChange={(e) => setFilters((f) => ({ ...f, epicId: e.target.value }))}
-              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-            >
-              <option value="">All Epics</option>
-              {epics.map((ep) => (
-                <option key={ep.id} value={ep.id}>
-                  [{ep.code}] {ep.title}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setFilters((f) => ({ ...f, epicId: val }))}
+              options={[
+                { value: "", label: "All Epics" },
+                ...epics.map((ep) => ({
+                  value: ep.id,
+                  label: ep.title,
+                  badge: ep.code,
+                })),
+              ]}
+              className="min-w-[145px]"
+            />
           )}
 
           {mode === "jira" && view === "kanban" && (
-            <select
-              aria-label="Board swimlanes"
+            <CustomSelect
+              ariaLabel="Board swimlanes"
+              size="sm"
               value={swimlane}
-              onChange={(e) => setSwimlane(e.target.value as "none" | "epic" | "assignee")}
-              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-            >
-              <option value="none">Swimlanes: Off</option>
-              <option value="epic">Group by Epic</option>
-              <option value="assignee">Group by Assignee</option>
-            </select>
+              onChange={(val) => setSwimlane(val as "none" | "epic" | "assignee")}
+              options={[
+                { value: "none", label: "Swimlanes: Off" },
+                { value: "epic", label: "Group by Epic" },
+                { value: "assignee", label: "Group by Assignee" },
+              ]}
+              className="min-w-[155px]"
+            />
           )}
 
           {hasActiveFilter && (
@@ -1544,25 +1554,25 @@ export function TaskHub({
               placeholder="Issue summary (e.g., Implement OAuth callback)"
               className="md:col-span-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3.5 py-2 text-sm text-white focus:border-zinc-500 focus:outline-none"
             />
-            <select
+            <CustomSelect
+              ariaLabel="Issue type"
+              size="sm"
               value={issueType}
-              onChange={(e) => setIssueType(e.target.value as IssueType)}
-              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
-            >
-              {ISSUE_TYPE_META.map((it) => (
-                <option key={it.type} value={it.type}>{it.label}</option>
-              ))}
-            </select>
-            <select
+              onChange={(val) => setIssueType(val as IssueType)}
+              options={ISSUE_TYPE_META.map((it) => ({ value: it.type, label: it.label }))}
+            />
+            <CustomSelect
+              ariaLabel="Issue priority"
+              size="sm"
               value={priority}
-              onChange={(e) => setPriority(e.target.value as TaskPriority)}
-              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
-            >
-              <option value="low">Low Priority</option>
-              <option value="medium">Medium Priority</option>
-              <option value="high">High Priority</option>
-              <option value="urgent">Urgent</option>
-            </select>
+              onChange={(val) => setPriority(val as TaskPriority)}
+              options={[
+                { value: "low", label: "Low Priority", dotClass: "bg-zinc-400" },
+                { value: "medium", label: "Medium Priority", dotClass: "bg-sky-400" },
+                { value: "high", label: "High Priority", dotClass: "bg-amber-400" },
+                { value: "urgent", label: "Urgent", dotClass: "bg-red-400" },
+              ]}
+            />
           </div>
 
           <textarea
@@ -1576,31 +1586,42 @@ export function TaskHub({
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">Status</label>
-              <select value={status} onChange={(e) => setStatus(e.target.value as TaskStatus)} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5">
-                {COLUMNS.map((c) => (
-                  <option key={c.key} value={c.key}>{c.label}</option>
-                ))}
-              </select>
+              <CustomSelect
+                ariaLabel="New issue status"
+                size="sm"
+                value={status}
+                onChange={(val) => setStatus(val as TaskStatus)}
+                options={COLUMNS.map((c) => ({ value: c.key, label: c.label }))}
+              />
             </div>
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">Sprint</label>
-              <select value={sprintId} onChange={(e) => setSprintId(e.target.value)} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5">
-                <option value="">Product Backlog</option>
-                {sprints
-                  .filter((s) => s.status !== "completed")
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>{s.name} ({s.status})</option>
-                  ))}
-              </select>
+              <CustomSelect
+                ariaLabel="New issue sprint"
+                size="sm"
+                value={sprintId}
+                onChange={setSprintId}
+                options={[
+                  { value: "", label: "Product Backlog" },
+                  ...sprints
+                    .filter((s) => s.status !== "completed")
+                    .map((s) => ({ value: s.id, label: s.name, badge: s.status })),
+                ]}
+              />
             </div>
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">Parent / Epic</label>
-              <select value={parentTaskId} onChange={(e) => setParentTaskId(e.target.value)} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5">
-                <option value="">None</option>
-                {epics.map((ep) => (
-                  <option key={ep.id} value={ep.id}>[{ep.code}] {ep.title}</option>
-                ))}
-              </select>
+              <CustomSelect
+                ariaLabel="Parent Epic"
+                size="sm"
+                searchable="auto"
+                value={parentTaskId}
+                onChange={setParentTaskId}
+                options={[
+                  { value: "", label: "None" },
+                  ...epics.map((ep) => ({ value: ep.id, label: ep.title, badge: ep.code })),
+                ]}
+              />
             </div>
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">Story Points</label>
@@ -1649,12 +1670,18 @@ export function TaskHub({
             </div>
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">Recurrence</label>
-              <select value={recurrence} onChange={(e) => setRecurrence(e.target.value)} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5">
-                <option value="">One-time</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </select>
+              <CustomSelect
+                ariaLabel="New issue recurrence"
+                size="sm"
+                value={recurrence}
+                onChange={setRecurrence}
+                options={[
+                  { value: "", label: "One-time" },
+                  { value: "daily", label: "Daily" },
+                  { value: "weekly", label: "Weekly" },
+                  { value: "monthly", label: "Monthly" },
+                ]}
+              />
             </div>
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">External Jira Key (Optional)</label>
@@ -2113,17 +2140,15 @@ export function TaskHub({
                   </div>
 
                   <div className="flex items-center gap-2 pt-0.5">
-                    <select
-                      aria-label={`Change status for ${t.code}`}
+                    <CustomSelect
+                      ariaLabel={`Change status for ${t.code}`}
                       disabled={!canManage}
+                      size="sm"
                       value={t.status}
-                      onChange={(e) => moveStatus(t.id, e.target.value as TaskStatus)}
-                      className="flex-1 min-h-[40px] rounded-xl bg-zinc-900 border border-zinc-800 px-3 text-base sm:text-xs text-zinc-100"
-                    >
-                      {COLUMNS.map((c) => (
-                        <option key={c.key} value={c.key}>{c.label}</option>
-                      ))}
-                    </select>
+                      onChange={(val) => moveStatus(t.id, val as TaskStatus)}
+                      options={COLUMNS.map((c) => ({ value: c.key, label: c.label }))}
+                      className="flex-1 min-w-0"
+                    />
                     <button
                       type="button"
                       onClick={() => setActiveIssueId(t.id)}
@@ -2177,17 +2202,15 @@ export function TaskHub({
                       </button>
                     </td>
                     <td className="px-4 py-3">
-                      <select
-                        aria-label={`Change status for ${t.code}`}
+                      <CustomSelect
+                        ariaLabel={`Change status for ${t.code}`}
                         disabled={!canManage}
+                        size="xs"
                         value={t.status}
-                        onChange={(e) => moveStatus(t.id, e.target.value as TaskStatus)}
-                        className="rounded-lg bg-zinc-900 border border-zinc-800 px-2.5 py-1 text-xs text-zinc-100"
-                      >
-                        {COLUMNS.map((c) => (
-                          <option key={c.key} value={c.key}>{c.label}</option>
-                        ))}
-                      </select>
+                        onChange={(val) => moveStatus(t.id, val as TaskStatus)}
+                        options={COLUMNS.map((c) => ({ value: c.key, label: c.label }))}
+                        minMenuWidth={148}
+                      />
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <span className={`border px-2.5 py-0.5 rounded-full uppercase text-[10px] font-semibold ${PRIORITY_BADGE[t.priority]}`}>

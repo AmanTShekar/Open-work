@@ -193,20 +193,44 @@ func nextGroupTaskCode(ctx context.Context, tx pgx.Tx, groupID string) (string, 
 	return fmt.Sprintf("%s-%d", prefix, nextNum), nil
 }
 
-// ListTasks returns all active tasks/issues in a Work Group ordered by status/position/due date.
+func touchesJiraIssueFields(issueType string, sprintID *string, storyPoints *int, extKey, extURL string) bool {
+	if issueType == "epic" || issueType == "story" || issueType == "bug" {
+		return true
+	}
+	if sprintID != nil && strings.TrimSpace(*sprintID) != "" {
+		return true
+	}
+	if storyPoints != nil {
+		return true
+	}
+	return strings.TrimSpace(extKey) != "" || strings.TrimSpace(extURL) != ""
+}
+
+// ListTasks returns all accessible tasks/issues in a Work Group ordered by status/position/due date.
 func (e *Env) ListTasks(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewTasks); err != nil {
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
 	}
+	if !rbac.HasAny(acc.Permissions, rbac.PermViewTasks|rbac.PermViewJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
+	}
+	canViewJira := rbac.Has(acc.Permissions, rbac.PermViewJira, isOwner)
 
 	rows, err := e.Pool.Query(c.Context(), `
 		SELECT `+taskSelectProjection+`
 		FROM tasks t
 		WHERE t.work_group_id = $1 AND t.deleted_at IS NULL
+		  AND ($2::boolean OR (
+			t.issue_type IN ('task', 'subtask')
+			AND t.sprint_id IS NULL
+			AND COALESCE(t.external_jira_key, '') = ''
+			AND t.story_points IS NULL
+		  ))
 		ORDER BY t.position ASC, t.due_at ASC NULLS LAST, t.created_at DESC
-	`, groupID)
+	`, groupID, canViewJira)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to list tasks"})
 	}
@@ -227,8 +251,12 @@ func (e *Env) ListTasks(c *fiber.Ctx) error {
 func (e *Env) CreateTask(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+	if !rbac.HasAny(acc.Permissions, rbac.PermManageTasks|rbac.PermManageJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
 	}
 
 	var body struct {
@@ -285,6 +313,9 @@ func (e *Env) CreateTask(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "recurrence_rule must be daily, weekly, monthly, or empty"})
 	}
 	normalizeOptionalUUIDs(&body.SprintID, &body.ParentTaskID)
+	if touchesJiraIssueFields(body.IssueType, body.SprintID, body.StoryPoints, extKey, extURL) && !rbac.Has(acc.Permissions, rbac.PermManageJira, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Manage Jira Sprints & Sync permission required for Jira issues"})
+	}
 
 	tx, err := e.Pool.Begin(c.Context())
 	if err != nil {
@@ -416,8 +447,12 @@ func (e *Env) UpdateTask(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	taskID := c.Params("taskId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+	if !rbac.HasAny(acc.Permissions, rbac.PermManageTasks|rbac.PermManageJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
 	}
 
 	var body struct {
@@ -500,11 +535,23 @@ func (e *Env) UpdateTask(c *fiber.Ctx) error {
 	}
 	defer func() { _ = tx.Rollback(c.Context()) }()
 
-	var prevStatus string
+	var prevStatus, prevIssueType, prevExtKey, prevExtURL string
+	var prevSprintID *string
+	var prevPoints *int
 	if err := tx.QueryRow(c.Context(), `
-		SELECT status FROM tasks WHERE id = $1 AND work_group_id = $2 AND deleted_at IS NULL
-	`, taskID, groupID).Scan(&prevStatus); err != nil {
+		SELECT status, issue_type, sprint_id::text, story_points, COALESCE(external_jira_key, ''), COALESCE(external_jira_url, '')
+		FROM tasks WHERE id = $1 AND work_group_id = $2 AND deleted_at IS NULL
+	`, taskID, groupID).Scan(&prevStatus, &prevIssueType, &prevSprintID, &prevPoints, &prevExtKey, &prevExtURL); err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "task not found"})
+	}
+
+	wantsJiraChange := body.ClearSprintID || body.ClearStoryPoints || extKeyPtr != nil || extURLPtr != nil ||
+		(body.IssueType != nil && (*body.IssueType == "epic" || *body.IssueType == "story" || *body.IssueType == "bug")) ||
+		(body.SprintID != nil && *body.SprintID != "") ||
+		body.StoryPoints != nil
+	existingIsJira := touchesJiraIssueFields(prevIssueType, prevSprintID, prevPoints, prevExtKey, prevExtURL)
+	if (wantsJiraChange || existingIsJira) && !rbac.Has(acc.Permissions, rbac.PermManageJira, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "Manage Jira permission required for Jira issues"})
 	}
 
 	if err := verifyOptionalTaskRefs(c.Context(), tx, groupID, taskID, body.SprintID, body.ParentTaskID); err != nil {
@@ -659,13 +706,25 @@ func (e *Env) DeleteTask(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	taskID := c.Params("taskId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
 	}
+	if !rbac.HasAny(acc.Permissions, rbac.PermManageTasks|rbac.PermManageJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
+	}
+	canManageJira := rbac.Has(acc.Permissions, rbac.PermManageJira, isOwner)
 
 	cmd, err := e.Pool.Exec(c.Context(), `
-		UPDATE tasks SET deleted_at = NOW() WHERE id = $1 AND work_group_id = $2 AND deleted_at IS NULL
-	`, taskID, groupID)
+		UPDATE tasks SET deleted_at = NOW()
+		WHERE id = $1 AND work_group_id = $2 AND deleted_at IS NULL
+		  AND ($3::boolean OR (
+			issue_type IN ('task', 'subtask')
+			AND sprint_id IS NULL
+			AND COALESCE(external_jira_key, '') = ''
+			AND story_points IS NULL
+		  ))
+	`, taskID, groupID, canManageJira)
 	if err != nil || cmd.RowsAffected() == 0 {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "task not found"})
 	}
@@ -685,16 +744,27 @@ func (e *Env) DeleteTask(c *fiber.Ctx) error {
 func (e *Env) ListTrashTasks(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewTasks); err != nil {
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
 	}
+	if !rbac.HasAny(acc.Permissions, rbac.PermViewTasks|rbac.PermViewJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
+	}
+	canViewJira := rbac.Has(acc.Permissions, rbac.PermViewJira, isOwner)
 
 	rows, err := e.Pool.Query(c.Context(), `
 		SELECT id, code, title, status, priority, deleted_at
 		FROM tasks
 		WHERE work_group_id = $1 AND deleted_at IS NOT NULL
+		  AND ($2::boolean OR (
+			issue_type IN ('task', 'subtask')
+			AND sprint_id IS NULL
+			AND COALESCE(external_jira_key, '') = ''
+			AND story_points IS NULL
+		  ))
 		ORDER BY deleted_at DESC
-	`, groupID)
+	`, groupID, canViewJira)
 	if err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to list trashed tasks"})
 	}
@@ -724,14 +794,25 @@ func (e *Env) RestoreTask(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	taskID := c.Params("taskId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
 	}
+	if !rbac.HasAny(acc.Permissions, rbac.PermManageTasks|rbac.PermManageJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
+	}
+	canManageJira := rbac.Has(acc.Permissions, rbac.PermManageJira, isOwner)
 
 	cmd, err := e.Pool.Exec(c.Context(), `
 		UPDATE tasks SET deleted_at = NULL, updated_at = NOW()
 		WHERE id = $1 AND work_group_id = $2 AND deleted_at IS NOT NULL
-	`, taskID, groupID)
+		  AND ($3::boolean OR (
+			issue_type IN ('task', 'subtask')
+			AND sprint_id IS NULL
+			AND COALESCE(external_jira_key, '') = ''
+			AND story_points IS NULL
+		  ))
+	`, taskID, groupID, canManageJira)
 	if err != nil || cmd.RowsAffected() == 0 {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "trashed task not found"})
 	}
@@ -743,8 +824,12 @@ func (e *Env) AddReminder(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	taskID := c.Params("taskId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewTasks); err != nil {
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+	if !rbac.HasAny(acc.Permissions, rbac.PermViewTasks|rbac.PermViewJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
 	}
 
 	var body struct {
@@ -764,7 +849,7 @@ func (e *Env) AddReminder(c *fiber.Ctx) error {
 	}
 
 	var id string
-	err := e.Pool.QueryRow(c.Context(), `
+	err = e.Pool.QueryRow(c.Context(), `
 		INSERT INTO task_reminders (task_id, user_id, remind_at, channel)
 		SELECT id, $2, $3, $4 FROM tasks WHERE id = $1 AND work_group_id = $5 AND deleted_at IS NULL
 		RETURNING id

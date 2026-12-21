@@ -21,6 +21,7 @@ import {
   type PageAccessConfig,
 } from "@/lib/pageAccess";
 import type { PageDTO, RoleDTO } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 
 function buildOrderedPages(pages: PageDTO[], excludeId?: string) {
   const byParent = new Map<string | null, PageDTO[]>();
@@ -79,21 +80,22 @@ export function PageAccessEditor({
         <label className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1.5">
           Where It Shows (Folder Location)
         </label>
-        <div className="relative flex items-center">
-          <FolderTree className="w-3.5 h-3.5 text-zinc-400 absolute left-3 pointer-events-none" />
-          <select
-            aria-label="Folder Location"
+        <div className="flex items-center gap-2">
+          <FolderTree className="w-4 h-4 text-zinc-400 shrink-0" />
+          <CustomSelect
+            ariaLabel="Folder Location"
+            size="sm"
             value={value.parentId || ""}
-            onChange={(e) => onChange({ ...value, parentId: e.target.value || null })}
-            className="w-full h-9 rounded-xl border border-zinc-800 bg-zinc-950 pl-8 pr-3 text-xs text-zinc-100 focus:border-zinc-500 focus:outline-none"
-          >
-            <option value="">Top-level (Docs &amp; Sheets root)</option>
-            {orderedParents.map(({ page, depth }) => (
-              <option key={page.id} value={page.id}>
-                {`${"— ".repeat(depth)}${page.title}`}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => onChange({ ...value, parentId: val || null })}
+            options={[
+              { value: "", label: "Top-level (Docs & Sheets root)" },
+              ...orderedParents.map(({ page, depth }) => ({
+                value: page.id,
+                label: `${"— ".repeat(depth)}${page.title}`,
+              })),
+            ]}
+            className="flex-1 min-w-0"
+          />
         </div>
       </div>
 

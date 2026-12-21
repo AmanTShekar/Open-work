@@ -27,6 +27,7 @@ import {
   type OrgInviteDTO,
   type UserSummary,
 } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { OpenWorkLogo } from "./OpenWorkLogo";
 import { PasswordInput } from "./PasswordInput";
 import { RoleBadge } from "./IdentityBadges";
@@ -40,8 +41,8 @@ interface AuthViewProps {
 const ROLE_PRESET_COLORS = ["#6366f1", "#10b981", "#ec4899", "#f59e0b", "#06b6d4", "#8b5cf6", "#ef4444"];
 
 const ROLE_PERM_PRESETS = {
-  lead: PERM.VIEW_GROUP | PERM.MANAGE_GROUP | PERM.VIEW_DOCS | PERM.EDIT_DOCS | PERM.VIEW_TASKS | PERM.MANAGE_TASKS | PERM.SEND_MESSAGES | PERM.ATTACH_FILES | PERM.EDIT_ASSETS | PERM.VIEW_ASSETS | PERM.VOICE_CONNECT | PERM.VIDEO_STREAM | PERM.GIT_READ | PERM.GIT_WRITE,
-  builder: PERM.VIEW_GROUP | PERM.VIEW_DOCS | PERM.EDIT_DOCS | PERM.VIEW_TASKS | PERM.MANAGE_TASKS | PERM.SEND_MESSAGES | PERM.ATTACH_FILES | PERM.VIEW_ASSETS | PERM.VOICE_CONNECT | PERM.VIDEO_STREAM | PERM.GIT_READ | PERM.GIT_WRITE,
+  lead: PERM.VIEW_GROUP | PERM.MANAGE_GROUP | PERM.VIEW_DOCS | PERM.EDIT_DOCS | PERM.VIEW_TASKS | PERM.MANAGE_TASKS | PERM.VIEW_JIRA | PERM.MANAGE_JIRA | PERM.SEND_MESSAGES | PERM.ATTACH_FILES | PERM.EDIT_ASSETS | PERM.VIEW_ASSETS | PERM.VOICE_CONNECT | PERM.VIDEO_STREAM | PERM.GIT_READ | PERM.GIT_WRITE,
+  builder: PERM.VIEW_GROUP | PERM.VIEW_DOCS | PERM.EDIT_DOCS | PERM.VIEW_TASKS | PERM.MANAGE_TASKS | PERM.VIEW_JIRA | PERM.MANAGE_JIRA | PERM.SEND_MESSAGES | PERM.ATTACH_FILES | PERM.VIEW_ASSETS | PERM.VOICE_CONNECT | PERM.VIDEO_STREAM | PERM.GIT_READ | PERM.GIT_WRITE,
   contributor: PERM.VIEW_GROUP | PERM.VIEW_DOCS | PERM.EDIT_DOCS | PERM.VIEW_TASKS | PERM.SEND_MESSAGES | PERM.ATTACH_FILES | PERM.VIEW_ASSETS | PERM.VOICE_CONNECT | PERM.VIDEO_STREAM,
   viewer: PERM.VIEW_GROUP | PERM.VIEW_DOCS | PERM.VIEW_TASKS | PERM.VIEW_ASSETS,
 } as const;
@@ -730,22 +731,34 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">Industry / Focus</label>
-                    <select value={orgIndustry} onChange={(e) => setOrgIndustry(e.target.value)} className={inputClass}>
-                      <option>Engineering &amp; Product</option>
-                      <option>Creative &amp; Media Studio</option>
-                      <option>Startup / SaaS</option>
-                      <option>Agency &amp; Consulting</option>
-                      <option>Operations &amp; Remote Team</option>
-                    </select>
+                    <CustomSelect
+                      ariaLabel="Industry or focus"
+                      size="md"
+                      value={orgIndustry}
+                      onChange={setOrgIndustry}
+                      options={[
+                        { value: "Engineering & Product", label: "Engineering & Product" },
+                        { value: "Creative & Media Studio", label: "Creative & Media Studio" },
+                        { value: "Startup / SaaS", label: "Startup / SaaS" },
+                        { value: "Agency & Consulting", label: "Agency & Consulting" },
+                        { value: "Operations & Remote Team", label: "Operations & Remote Team" },
+                      ]}
+                    />
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">Team Size</label>
-                    <select value={orgTeamSize} onChange={(e) => setOrgTeamSize(e.target.value)} className={inputClass}>
-                      <option value="1-10">1 - 10 members</option>
-                      <option value="11-50">11 - 50 members</option>
-                      <option value="51-200">51 - 200 members</option>
-                      <option value="200+">200+ members</option>
-                    </select>
+                    <CustomSelect
+                      ariaLabel="Team size"
+                      size="md"
+                      value={orgTeamSize}
+                      onChange={setOrgTeamSize}
+                      options={[
+                        { value: "1-10", label: "1 - 10 members" },
+                        { value: "11-50", label: "11 - 50 members" },
+                        { value: "51-200", label: "51 - 200 members" },
+                        { value: "200+", label: "200+ members" },
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -802,18 +815,30 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-zinc-400 mb-1">Visibility</label>
-                    <select value={groupVis} onChange={(e) => setGroupVis(e.target.value as "open" | "private")} className={inputClass}>
-                      <option value="open">Open to Org</option>
-                      <option value="private">Private (Invite Only)</option>
-                    </select>
+                    <CustomSelect
+                      ariaLabel="Group visibility"
+                      size="md"
+                      value={groupVis}
+                      onChange={(val) => setGroupVis(val as "open" | "private")}
+                      options={[
+                        { value: "open", label: "Open to Org" },
+                        { value: "private", label: "Private (Invite Only)" },
+                      ]}
+                    />
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-zinc-400 mb-1">Starter Pack</label>
-                    <select value={groupPack} onChange={(e) => setGroupPack(e.target.value as "" | "engineering" | "creative")} className={inputClass}>
-                      <option value="engineering">Engineering Sprints</option>
-                      <option value="creative">Creative &amp; Media</option>
-                      <option value="">Clean Blank</option>
-                    </select>
+                    <CustomSelect
+                      ariaLabel="Starter pack"
+                      size="md"
+                      value={groupPack}
+                      onChange={(val) => setGroupPack(val as "" | "engineering" | "creative")}
+                      options={[
+                        { value: "engineering", label: "Engineering Sprints" },
+                        { value: "creative", label: "Creative & Media" },
+                        { value: "", label: "Clean Blank" },
+                      ]}
+                    />
                   </div>
                 </div>
 
@@ -853,16 +878,19 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                       placeholder="Custom role (e.g. Moderator, QA Lead)"
                       className="sm:col-span-5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
                     />
-                    <select
+                    <CustomSelect
+                      ariaLabel="Custom role permission preset"
+                      size="sm"
                       value={newRolePreset}
-                      onChange={(e) => setNewRolePreset(e.target.value as keyof typeof ROLE_PERM_PRESETS)}
-                      className="sm:col-span-4 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
-                    >
-                      <option value="lead">Lead (Manage Channels &amp; Tasks)</option>
-                      <option value="builder">Builder (Docs, Tasks, Git, Voice)</option>
-                      <option value="contributor">Contributor (Chat, Docs, Media)</option>
-                      <option value="viewer">Viewer (Read Only)</option>
-                    </select>
+                      onChange={(val) => setNewRolePreset(val as keyof typeof ROLE_PERM_PRESETS)}
+                      options={[
+                        { value: "lead", label: "Lead (Manage Channels & Tasks)" },
+                        { value: "builder", label: "Builder (Docs, Tasks, Git, Voice)" },
+                        { value: "contributor", label: "Contributor (Chat, Docs, Media)" },
+                        { value: "viewer", label: "Viewer (Read Only)" },
+                      ]}
+                      className="sm:col-span-4"
+                    />
                     <div className="sm:col-span-3 flex items-center gap-1.5">
                       <input type="color" value={newRoleColor} onChange={(e) => setNewRoleColor(e.target.value)} className="w-8 h-8 rounded bg-transparent cursor-pointer" />
                       <button type="button" onClick={handleAddWizardRole} className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 py-1.5 text-xs font-medium text-white">
@@ -904,14 +932,28 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                       placeholder="New channel (e.g. design-review)"
                       className="sm:col-span-5 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100"
                     />
-                    <select value={newChKind} onChange={(e) => setNewChKind(e.target.value as "text" | "voice")} className="sm:col-span-3 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100">
-                      <option value="text">Text Channel</option>
-                      <option value="voice">Voice Room</option>
-                    </select>
-                    <select value={newChVis} onChange={(e) => setNewChVis(e.target.value as "open" | "private")} className="sm:col-span-2 rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1.5 text-xs text-zinc-100">
-                      <option value="open">Open</option>
-                      <option value="private">Private</option>
-                    </select>
+                    <CustomSelect
+                      ariaLabel="New channel kind"
+                      size="sm"
+                      value={newChKind}
+                      onChange={(val) => setNewChKind(val as "text" | "voice")}
+                      options={[
+                        { value: "text", label: "Text Channel" },
+                        { value: "voice", label: "Voice Room" },
+                      ]}
+                      className="sm:col-span-3"
+                    />
+                    <CustomSelect
+                      ariaLabel="New channel visibility"
+                      size="sm"
+                      value={newChVis}
+                      onChange={(val) => setNewChVis(val as "open" | "private")}
+                      options={[
+                        { value: "open", label: "Open" },
+                        { value: "private", label: "Private" },
+                      ]}
+                      className="sm:col-span-2"
+                    />
                     <button type="button" onClick={handleAddWizardChannel} className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-lg border border-zinc-700 bg-zinc-800 hover:bg-zinc-700 py-1.5 text-xs font-medium text-white">
                       <Plus className="w-3.5 h-3.5" /> Add
                     </button>
@@ -951,11 +993,17 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                     </div>
                   </label>
                   {createShareLink && (
-                    <select value={shareLinkRole} onChange={(e) => setShareLinkRole(e.target.value)} className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-1.5 text-xs text-zinc-100">
-                      {availableRoleNames.map((r) => (
-                        <option key={r} value={r}>Assign Role: {r}</option>
-                      ))}
-                    </select>
+                    <CustomSelect
+                      ariaLabel="Role assigned by invite link"
+                      size="xs"
+                      value={shareLinkRole}
+                      onChange={setShareLinkRole}
+                      options={availableRoleNames.map((r) => ({
+                        value: r,
+                        label: `Assign Role: ${r}`,
+                      }))}
+                      className="min-w-[180px]"
+                    />
                   )}
                 </div>
 
@@ -972,15 +1020,14 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
                       placeholder="teammate@company.com, other@company.com"
                       className="sm:col-span-6 rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
                     />
-                    <select
+                    <CustomSelect
+                      ariaLabel="Invite role"
+                      size="sm"
                       value={inviteRoleDraft}
-                      onChange={(e) => setInviteRoleDraft(e.target.value)}
-                      className="sm:col-span-4 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs text-zinc-100"
-                    >
-                      {availableRoleNames.map((r) => (
-                        <option key={r} value={r}>{r}</option>
-                      ))}
-                    </select>
+                      onChange={setInviteRoleDraft}
+                      options={availableRoleNames.map((r) => ({ value: r, label: r }))}
+                      className="sm:col-span-4"
+                    />
                     <button
                       type="button"
                       onClick={handleAddQueuedEmail}

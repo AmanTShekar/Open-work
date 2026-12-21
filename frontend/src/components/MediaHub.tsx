@@ -38,6 +38,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { API_BASE, api, uploadAssetFile } from "@/lib/api";
+import { CustomSelect } from "./CustomSelect";
 import { PasswordInput } from "./PasswordInput";
 import type {
   AnnotationDTO,
@@ -665,19 +666,19 @@ export function MediaHub({
               <label className="block text-[11px] text-zinc-300 mb-1">
                 {uploadScope === "channel" ? "Required Channel Membership" : "Linked Channel (optional)"}
               </label>
-              <select
+              <CustomSelect
+                ariaLabel="Upload linked channel"
+                size="xs"
                 value={uploadChannelId}
-                onChange={(e) => setUploadChannelId(e.target.value)}
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
-              >
-                <option value="">No channel bound</option>
-                {uploadableChannels.map((ch) => (
-                  <option key={ch.id} value={ch.id}>
-                    {ch.visibility === "private" ? "[Private] " : "#"}
-                    {ch.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setUploadChannelId}
+                options={[
+                  { value: "", label: "No channel bound" },
+                  ...uploadableChannels.map((ch) => ({
+                    value: ch.id,
+                    label: `${ch.visibility === "private" ? "[Private] " : "#"}${ch.name}`,
+                  })),
+                ]}
+              />
             </div>
 
             <EditRoleSelect
@@ -752,47 +753,54 @@ export function MediaHub({
               className="w-48 sm:w-56 rounded-xl border border-zinc-800 bg-zinc-950 pl-9 pr-3 py-2 text-[13px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
             />
           </div>
-          <select
-            aria-label="Filter by upload access scope"
+          <CustomSelect
+            ariaLabel="Filter by upload access scope"
+            size="sm"
             value={scopeFilter}
-            onChange={(e) => setScopeFilter(e.target.value as "" | AssetAccessScope)}
-            className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-          >
-            <option value="">All Access Scopes</option>
-            <option value="group">Work Group Wide</option>
-            <option value="channel">Channel Members Only</option>
-            <option value="role_level">Role-Based Access</option>
-          </select>
+            onChange={(val) => setScopeFilter(val as "" | AssetAccessScope)}
+            options={[
+              { value: "", label: "All Access Scopes" },
+              { value: "group", label: "Work Group Wide" },
+              { value: "channel", label: "Channel Members Only" },
+              { value: "role_level", label: "Role-Based Access" },
+            ]}
+            className="min-w-[155px]"
+          />
 
           {uploadableChannels.length > 0 && (
-            <select
-              aria-label="Filter by channel"
+            <CustomSelect
+              ariaLabel="Filter by channel"
+              size="sm"
+              searchable="auto"
               value={channelFilter}
-              onChange={(e) => setChannelFilter(e.target.value)}
-              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-            >
-              <option value="">All Channels</option>
-              {uploadableChannels.map((ch) => (
-                <option key={ch.id} value={ch.id}>
-                  #{ch.name}
-                </option>
-              ))}
-            </select>
+              onChange={setChannelFilter}
+              options={[
+                { value: "", label: "All Channels" },
+                ...uploadableChannels.map((ch) => ({
+                  value: ch.id,
+                  label: `#${ch.name}`,
+                })),
+              ]}
+              className="min-w-[140px]"
+            />
           )}
 
-          <select
-            aria-label="Filter by task"
+          <CustomSelect
+            ariaLabel="Filter by task"
+            size="sm"
+            searchable="auto"
             value={taskFilter}
-            onChange={(e) => setTaskFilter(e.target.value)}
-            className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] text-zinc-100 focus:border-zinc-500 focus:outline-none"
-          >
-            <option value="">All Tasks / General Files</option>
-            {tasks.map((t) => (
-              <option key={t.id} value={t.id}>
-                [{t.code}] {t.title}
-              </option>
-            ))}
-          </select>
+            onChange={setTaskFilter}
+            options={[
+              { value: "", label: "All Tasks / General Files" },
+              ...tasks.map((t) => ({
+                value: t.id,
+                label: t.title,
+                badge: t.code,
+              })),
+            ]}
+            className="min-w-[180px]"
+          />
         </div>
       </div>
 
@@ -1127,22 +1135,33 @@ export function MediaHub({
               </div>
               <div>
                 <label className="block text-xs text-zinc-400 mb-1">Media Type</label>
-                <select value={driveMime} onChange={(e) => setDriveMime(e.target.value)} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs">
-                  <option value="video/mp4">Video Stream</option>
-                  <option value="image/png">Image / Design</option>
-                  <option value="application/pdf">PDF Document</option>
-                  <option value="application/octet-stream">Other Drive File</option>
-                </select>
+                <CustomSelect
+                  ariaLabel="Drive media type"
+                  size="sm"
+                  value={driveMime}
+                  onChange={setDriveMime}
+                  options={[
+                    { value: "video/mp4", label: "Video Stream" },
+                    { value: "image/png", label: "Image / Design" },
+                    { value: "application/pdf", label: "PDF Document" },
+                    { value: "application/octet-stream", label: "Other Drive File" },
+                  ]}
+                />
               </div>
             </div>
             <div>
               <label className="block text-xs text-zinc-400 mb-1">Attach to Task (optional)</label>
-              <select value={driveTaskId} onChange={(e) => setDriveTaskId(e.target.value)} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs">
-                <option value="">None</option>
-                {tasks.map((t) => (
-                  <option key={t.id} value={t.id}>[{t.code}] {t.title}</option>
-                ))}
-              </select>
+              <CustomSelect
+                ariaLabel="Attach Drive file to task"
+                size="sm"
+                searchable="auto"
+                value={driveTaskId}
+                onChange={setDriveTaskId}
+                options={[
+                  { value: "", label: "None" },
+                  ...tasks.map((t) => ({ value: t.id, label: t.title, badge: t.code })),
+                ]}
+              />
             </div>
             {gdriveOAuth.oauth_configured && (
               <div className="rounded-lg border border-zinc-800 bg-zinc-950 p-3 flex items-center justify-between text-xs">
@@ -1539,33 +1558,40 @@ export function MediaHub({
           <aside className="w-full lg:w-96 border-t lg:border-t-0 lg:border-l border-zinc-800 bg-zinc-950 flex flex-col max-h-[45vh] lg:max-h-full">
             <div className="p-4 border-b border-zinc-800 space-y-3 overflow-y-auto max-h-[52vh]">
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs text-zinc-300">Approval Status</label>
-                <select
+                <label className="text-xs text-zinc-300 shrink-0">Approval Status</label>
+                <CustomSelect
                   disabled={!(activeAsset.can_edit ?? (canEditAssets || canAttach))}
+                  ariaLabel="Asset approval status"
+                  size="xs"
+                  align="right"
                   value={activeAsset.approval_status}
-                  onChange={(e) => handleApprovalChange(activeAsset, e.target.value as ApprovalStatus)}
-                  className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 disabled:opacity-60"
-                >
-                  <option value="draft">Draft</option>
-                  <option value="in_review">In Review</option>
-                  <option value="approved">Approved</option>
-                  <option value="changes_requested">Changes Requested</option>
-                </select>
+                  onChange={(val) => handleApprovalChange(activeAsset, val as ApprovalStatus)}
+                  options={[
+                    { value: "draft", label: "Draft", dotClass: "bg-zinc-400" },
+                    { value: "in_review", label: "In Review", dotClass: "bg-sky-400" },
+                    { value: "approved", label: "Approved", dotClass: "bg-emerald-400" },
+                    { value: "changes_requested", label: "Changes Requested", dotClass: "bg-amber-400" },
+                  ]}
+                  minMenuWidth={180}
+                />
               </div>
 
               <div className="flex items-center justify-between gap-2">
-                <label className="text-xs text-zinc-300">Linked Task</label>
-                <select
+                <label className="text-xs text-zinc-300 shrink-0">Linked Task</label>
+                <CustomSelect
                   disabled={!(activeAsset.can_edit ?? (canEditAssets || canAttach))}
+                  ariaLabel="Asset linked task"
+                  size="xs"
+                  align="right"
+                  searchable="auto"
                   value={activeAsset.task_id || ""}
-                  onChange={(e) => handleAssignTask(activeAsset, e.target.value)}
-                  className="max-w-[200px] rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100 disabled:opacity-60"
-                >
-                  <option value="">None</option>
-                  {tasks.map((t) => (
-                    <option key={t.id} value={t.id}>[{t.code}] {t.title}</option>
-                  ))}
-                </select>
+                  onChange={(val) => handleAssignTask(activeAsset, val)}
+                  options={[
+                    { value: "", label: "None" },
+                    ...tasks.map((t) => ({ value: t.id, label: t.title, badge: t.code })),
+                  ]}
+                  className="max-w-[200px] min-w-[140px]"
+                />
               </div>
 
               {versionsForActive.length > 0 && (
@@ -1660,29 +1686,31 @@ export function MediaHub({
 
                     {uploadableChannels.length > 0 && (
                       <div className="flex items-center justify-between gap-2">
-                        <label className="text-[11px] text-zinc-400">Channel</label>
-                        <select
+                        <label className="text-[11px] text-zinc-400 shrink-0">Channel</label>
+                        <CustomSelect
                           disabled={savingAccess}
+                          ariaLabel="Asset bound channel"
+                          size="xs"
+                          align="right"
                           value={activeAsset.channel_id || ""}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             handleSaveAssetAccess(activeAsset, {
                               access_scope: activeAsset.access_scope || "group",
-                              channel_id: e.target.value || null,
+                              channel_id: val || null,
                               min_role_position: activeAsset.min_role_position || 0,
                               allowed_role_ids: activeAsset.allowed_role_ids || [],
                               edit_min_role_position: activeAsset.edit_min_role_position || 0,
                             })
                           }
-                          className="max-w-[185px] rounded border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] text-zinc-100"
-                        >
-                          <option value="">None</option>
-                          {uploadableChannels.map((ch) => (
-                            <option key={ch.id} value={ch.id}>
-                              {ch.visibility === "private" ? "[Private] " : "#"}
-                              {ch.name}
-                            </option>
-                          ))}
-                        </select>
+                          options={[
+                            { value: "", label: "None" },
+                            ...uploadableChannels.map((ch) => ({
+                              value: ch.id,
+                              label: `${ch.visibility === "private" ? "[Private] " : "#"}${ch.name}`,
+                            })),
+                          ]}
+                          className="max-w-[185px] flex-1"
+                        />
                       </div>
                     )}
 
@@ -1842,16 +1870,18 @@ export function MediaHub({
                   placeholder="Share portal title"
                   className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs"
                 />
-                <select
-                  value={shareHours}
-                  onChange={(e) => setShareHours(Number(e.target.value))}
-                  className="rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-xs"
-                >
-                  <option value={24}>Expires in 24 Hours</option>
-                  <option value={72}>Expires in 3 Days</option>
-                  <option value={168}>Expires in 7 Days</option>
-                  <option value={720}>Expires in 30 Days</option>
-                </select>
+                <CustomSelect
+                  ariaLabel="Share link expiration"
+                  size="xs"
+                  value={String(shareHours)}
+                  onChange={(val) => setShareHours(Number(val))}
+                  options={[
+                    { value: "24", label: "Expires in 24 Hours" },
+                    { value: "72", label: "Expires in 3 Days" },
+                    { value: "168", label: "Expires in 7 Days" },
+                    { value: "720", label: "Expires in 30 Days" },
+                  ]}
+                />
               </div>
 
               <PasswordInput

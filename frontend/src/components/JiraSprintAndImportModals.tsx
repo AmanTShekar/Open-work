@@ -5,6 +5,7 @@ import { CheckCircle2, FileSpreadsheet, Play, Upload, X } from "lucide-react";
 import { api } from "@/lib/api";
 import { previewJiraCsv } from "@/lib/jiraHelpers";
 import type { SprintDTO, TaskDTO } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { IssueTypeBadge } from "./JiraIssueIcon";
 
 export function StartSprintModal({
@@ -186,16 +187,20 @@ export function CompleteSprintModal({
         {incompleteCount > 0 && (
           <div className="text-xs">
             <label className="block text-zinc-400 mb-1">Move incomplete issues to</label>
-            <select
+            <CustomSelect
+              size="sm"
+              ariaLabel="Move incomplete issues to"
               value={targetSprintId}
-              onChange={(e) => setTargetSprintId(e.target.value)}
-              className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-zinc-100"
-            >
-              <option value="">Product Backlog</option>
-              {plannedSprints.map((sp) => (
-                <option key={sp.id} value={sp.id}>{sp.name}</option>
-              ))}
-            </select>
+              onChange={setTargetSprintId}
+              options={[
+                { value: "", label: "Product Backlog" },
+                ...plannedSprints.map((sp) => ({
+                  value: sp.id,
+                  label: sp.name,
+                  badge: sp.status,
+                })),
+              ]}
+            />
           </div>
         )}
 
@@ -287,19 +292,24 @@ export function ImportJiraCsvModal({
             <input type="file" accept=".csv,text/csv" onChange={handleFileUpload} className="hidden" />
           </label>
           <div className="flex items-center gap-2">
-            <span className="text-zinc-400">Import into:</span>
-            <select
+            <span className="text-zinc-400 shrink-0">Import into:</span>
+            <CustomSelect
+              size="xs"
+              ariaLabel="Import CSV issues into sprint"
               value={sprintId}
-              onChange={(e) => setSprintId(e.target.value)}
-              className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs"
-            >
-              <option value="">Product Backlog</option>
-              {sprints
-                .filter((s) => s.status !== "completed")
-                .map((s) => (
-                  <option key={s.id} value={s.id}>{s.name} ({s.status})</option>
-                ))}
-            </select>
+              onChange={setSprintId}
+              options={[
+                { value: "", label: "Product Backlog" },
+                ...sprints
+                  .filter((s) => s.status !== "completed")
+                  .map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                    badge: s.status,
+                  })),
+              ]}
+              minMenuWidth={220}
+            />
           </div>
         </div>
 

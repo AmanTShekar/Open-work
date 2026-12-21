@@ -3,6 +3,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   Check,
+  Eye,
+  Lock,
   MessageSquare,
   Plus,
   Search,
@@ -13,7 +15,8 @@ import {
   Users,
 } from "lucide-react";
 import { api } from "@/lib/api";
-import { PERM, type MemberDTO, type PermissionDef, type RoleDTO, type UserSummary } from "@/lib/types";
+import { hasPerm, PERM, type MemberDTO, type PermissionDef, type RoleDTO, type UserSummary } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { RoleBadge, RoleIdentityIcon } from "./IdentityBadges";
 import { PersonalizedAvatar, formatSpecialTag } from "./UserProfileUI";
 
@@ -86,6 +89,8 @@ interface RoleManagerProps {
   currentUserId?: string;
   canManageRoles: boolean;
   canManageUsers: boolean;
+  previewRoleId?: string | null;
+  onPreviewRole?: (roleId: string | null) => void;
   onStartDM?: (userId: string) => void;
   onChanged?: () => void;
 }
@@ -97,6 +102,8 @@ export function RoleManager({
   currentUserId,
   canManageRoles,
   canManageUsers,
+  previewRoleId = null,
+  onPreviewRole,
   onStartDM,
   onChanged,
 }: RoleManagerProps) {
@@ -525,15 +532,64 @@ export function RoleManager({
                         <span className="rounded-md bg-zinc-800 px-2 py-0.5 text-[10px] text-zinc-300">Default</span>
                       )}
                     </div>
-                    {canManageRoles && !activeRole.is_default && (
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteRole(activeRole.id)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1 text-xs text-red-300 transition"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Delete Role
-                      </button>
-                    )}
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onPreviewRole && canManageRoles && (
+                        <button
+                          type="button"
+                          onClick={() => onPreviewRole(previewRoleId === activeRole.id ? null : activeRole.id)}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
+                            previewRoleId === activeRole.id
+                              ? "border-indigo-400 bg-indigo-500/20 text-indigo-100"
+                              : "border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-200"
+                          }`}
+                          title="Preview workspace sections visible to this role"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>{previewRoleId === activeRole.id ? "Exit Preview" : "View as Role"}</span>
+                        </button>
+                      )}
+                      {canManageRoles && !activeRole.is_default && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteRole(activeRole.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 hover:bg-red-500/20 px-2.5 py-1 text-xs text-red-300 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> Delete Role
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Role View Access Summary Strip */}
+                  <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                    <span className="text-[10.5px] font-semibold uppercase tracking-wider text-zinc-500 mr-1">
+                      Visible Sections:
+                    </span>
+                    {(
+                      [
+                        ["Channels", PERM.VIEW_GROUP],
+                        ["Docs & Sheets", PERM.VIEW_DOCS],
+                        ["Tasks & Deadlines", PERM.VIEW_TASKS],
+                        ["Jira Board", PERM.VIEW_JIRA],
+                        ["Media & Files", PERM.VIEW_ASSETS],
+                        ["Git", PERM.GIT_READ],
+                      ] as const
+                    ).map(([lbl, bit]) => {
+                      const allowed = hasPerm(activeRole.permissions, bit, false);
+                      return (
+                        <span
+                          key={lbl}
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10.5px] font-medium ${
+                            allowed
+                              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                              : "border-zinc-800 bg-zinc-950/70 text-zinc-500"
+                          }`}
+                        >
+                          {allowed ? <Check className="w-2.5 h-2.5 text-emerald-400" /> : <Lock className="w-2.5 h-2.5 text-zinc-600" />}
+                          <span>{lbl}</span>
+                        </span>
+                      );
+                    })}
                   </div>
 
                   {/* Discord Sub-tabs: Display | Permissions | Manage Members */}
@@ -724,20 +780,25 @@ export function RoleManager({
                     <div className="space-y-4">
                       {canManageUsers && (
                         <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/75 p-3">
-                          <select
+                          <CustomSelect
+                            ariaLabel={`Add member to ${activeRole.name}`}
                             value={roleMemberToAdd}
-                            onChange={(e) => setRoleMemberToAdd(e.target.value)}
-                            className="flex-1 min-w-[200px] rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
-                          >
-                            <option value="">Add member to {activeRole.name}...</option>
-                            {allUsers
-                              .filter((u) => !activeRoleMembers.some((am) => am.user_id === u.id))
-                              .map((u) => (
-                                <option key={u.id} value={u.id}>
-                                  {u.display_name} ({formatSpecialTag(u)})
-                                </option>
-                              ))}
-                          </select>
+                            onChange={setRoleMemberToAdd}
+                            placeholder={`Add member to ${activeRole.name}...`}
+                            size="sm"
+                            searchable="auto"
+                            className="flex-1 min-w-[200px]"
+                            options={[
+                              { value: "", label: `Add member to ${activeRole.name}...` },
+                              ...allUsers
+                                .filter((u) => !activeRoleMembers.some((am) => am.user_id === u.id))
+                                .map((u) => ({
+                                  value: u.id,
+                                  label: u.display_name,
+                                  description: formatSpecialTag(u),
+                                })),
+                            ]}
+                          />
                           <button
                             type="button"
                             disabled={!roleMemberToAdd}
@@ -815,53 +876,59 @@ export function RoleManager({
                 />
               </div>
 
-              <select
-                aria-label="Filter members by role"
+              <CustomSelect
+                ariaLabel="Filter members by role"
                 value={memberRoleFilter}
-                onChange={(e) => setMemberRoleFilter(e.target.value)}
-                className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-200"
-              >
-                <option value="">All Roles ({members.length})</option>
-                {sortedRoles.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} ({roleMemberCounts.get(r.id) || 0})
-                  </option>
-                ))}
-              </select>
+                onChange={setMemberRoleFilter}
+                size="sm"
+                className="min-w-[170px]"
+                options={[
+                  { value: "", label: `All Roles (${members.length})` },
+                  ...sortedRoles.map((r) => ({
+                    value: r.id,
+                    label: `${r.name} (${roleMemberCounts.get(r.id) || 0})`,
+                    dotColor: r.color || "#6366f1",
+                  })),
+                ]}
+              />
             </div>
 
             {canManageUsers && (
               <form onSubmit={handleAssignMember} className="pt-3 border-t border-zinc-800/80 flex flex-wrap items-center gap-2">
                 <UserPlus className="w-4 h-4 text-zinc-400 ml-1 shrink-0" />
-                <select
-                  required
+                <CustomSelect
+                  ariaLabel="Select workspace user to add or reassign"
                   value={inviteUserId}
-                  onChange={(e) => setInviteUserId(e.target.value)}
-                  className="flex-1 min-w-[200px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
-                >
-                  <option value="">Select workspace user to add or reassign...</option>
-                  {allUsers.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.display_name} ({formatSpecialTag(u)})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  required
-                  aria-label="Select access role"
+                  onChange={setInviteUserId}
+                  placeholder="Select workspace user to add or reassign..."
+                  size="sm"
+                  searchable="auto"
+                  className="flex-1 min-w-[200px]"
+                  options={[
+                    { value: "", label: "Select workspace user to add or reassign..." },
+                    ...allUsers.map((u) => ({
+                      value: u.id,
+                      label: u.display_name,
+                      description: formatSpecialTag(u),
+                    })),
+                  ]}
+                />
+                <CustomSelect
+                  ariaLabel="Select access role"
                   value={inviteRoleId}
-                  onChange={(e) => setInviteRoleId(e.target.value)}
-                  className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs text-zinc-100"
-                >
-                  {sortedRoles.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setInviteRoleId}
+                  size="sm"
+                  className="min-w-[155px]"
+                  options={sortedRoles.map((r) => ({
+                    value: r.id,
+                    label: r.name,
+                    dotColor: r.color || "#6366f1",
+                  }))}
+                />
                 <button
                   type="submit"
-                  className="rounded-xl bg-white hover:bg-zinc-200 px-4 py-2 text-xs font-semibold text-zinc-950 transition"
+                  disabled={!inviteUserId || !inviteRoleId}
+                  className="min-h-[36px] rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-45 px-4 py-2 text-xs font-semibold text-zinc-950 transition"
                 >
                   Assign Role
                 </button>
@@ -897,24 +964,18 @@ export function RoleManager({
                   </div>
 
                   {canManageUsers ? (
-                    <div className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 min-h-[42px]">
-                      <span
-                        className="w-2.5 h-2.5 rounded-full shrink-0"
-                        style={{ backgroundColor: m.role_color || "#6366f1" }}
-                      />
-                      <select
-                        aria-label={`Change role for ${m.display_name}`}
-                        value={m.role_id}
-                        onChange={(e) => void handleQuickMemberRoleChange(m.user_id, e.target.value)}
-                        className="flex-1 bg-transparent text-base sm:text-xs text-zinc-100 focus:outline-none"
-                      >
-                        {sortedRoles.map((r) => (
-                          <option key={r.id} value={r.id} className="bg-zinc-950">
-                            {r.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                    <CustomSelect
+                      ariaLabel={`Change role for ${m.display_name}`}
+                      value={m.role_id}
+                      onChange={(val) => void handleQuickMemberRoleChange(m.user_id, val)}
+                      size="md"
+                      className="w-full"
+                      options={sortedRoles.map((r) => ({
+                        value: r.id,
+                        label: r.name,
+                        dotColor: r.color || "#6366f1",
+                      }))}
+                    />
                   ) : (
                     <RoleBadge
                       roleName={m.role_name}
@@ -994,24 +1055,18 @@ export function RoleManager({
 
                       <td className="px-4 py-3">
                         {canManageUsers ? (
-                          <div className="inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-2.5 py-1">
-                            <span
-                              className="w-2.5 h-2.5 rounded-full shrink-0"
-                              style={{ backgroundColor: m.role_color || "#6366f1" }}
-                            />
-                            <select
-                              aria-label={`Change role for ${m.display_name}`}
-                              value={m.role_id}
-                              onChange={(e) => void handleQuickMemberRoleChange(m.user_id, e.target.value)}
-                              className="bg-transparent text-xs text-zinc-100 focus:outline-none"
-                            >
-                              {sortedRoles.map((r) => (
-                                <option key={r.id} value={r.id} className="bg-zinc-950">
-                                  {r.name}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
+                          <CustomSelect
+                            ariaLabel={`Change role for ${m.display_name}`}
+                            value={m.role_id}
+                            onChange={(val) => void handleQuickMemberRoleChange(m.user_id, val)}
+                            size="xs"
+                            className="min-w-[140px]"
+                            options={sortedRoles.map((r) => ({
+                              value: r.id,
+                              label: r.name,
+                              dotColor: r.color || "#6366f1",
+                            }))}
+                          />
                         ) : (
                           <RoleBadge
                             roleName={m.role_name}

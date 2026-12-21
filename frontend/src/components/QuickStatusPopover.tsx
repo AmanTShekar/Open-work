@@ -11,6 +11,7 @@ import {
   resolveStatusHexColor,
 } from "@/lib/presenceEngine";
 import type { UserSummary } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { RoleBadge, RoleIdentityIcon } from "./IdentityBadges";
 import {
   PersonalizedAvatar,
@@ -314,18 +315,19 @@ export function QuickStatusPopover({
 
           <div className="flex items-center justify-between gap-2 text-[11px]">
             <span className="text-zinc-500">Clear after</span>
-            <select
-              aria-label="Clear custom status after"
+            <CustomSelect
+              ariaLabel="Clear custom status after"
+              size="xs"
+              align="right"
               value={expiryPreset}
-              onChange={(e) => setExpiryPreset(e.target.value as ExpiryPreset)}
-              className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200"
-            >
-              {EXPIRY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setExpiryPreset(val as ExpiryPreset)}
+              options={EXPIRY_OPTIONS.map((opt) => ({
+                value: opt.value,
+                label: opt.label,
+              }))}
+              className="w-36"
+              minMenuWidth={150}
+            />
           </div>
 
           <div className="flex flex-wrap gap-1">

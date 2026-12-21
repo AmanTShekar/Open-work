@@ -27,6 +27,7 @@ import type {
   TaskStatus,
   UserSummary,
 } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { JiraIssueIcon } from "./JiraIssueIcon";
 
 const COLUMNS: { key: TaskStatus; label: string }[] = [
@@ -544,62 +545,65 @@ export function JiraIssueModal({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Status</label>
-                <select
+                <CustomSelect
                   disabled={!canManage}
+                  size="sm"
+                  ariaLabel="Issue status"
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs text-zinc-100"
-                >
-                  {COLUMNS.map((c) => (
-                    <option key={c.key} value={c.key}>{c.label}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setStatus(val as TaskStatus)}
+                  options={COLUMNS.map((c) => ({ value: c.key, label: c.label }))}
+                />
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Issue Type</label>
-                <select
+                <CustomSelect
                   disabled={!canManage}
+                  size="sm"
+                  ariaLabel="Issue type"
                   value={issueType}
-                  onChange={(e) => setIssueType(e.target.value as IssueType)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs text-zinc-100"
-                >
-                  {ISSUE_TYPE_META.map((it) => (
-                    <option key={it.type} value={it.type}>{it.label}</option>
-                  ))}
-                </select>
+                  onChange={(val) => setIssueType(val as IssueType)}
+                  options={ISSUE_TYPE_META.map((it) => ({
+                    value: it.type,
+                    label: it.label,
+                  }))}
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Priority</label>
-                <select
+                <CustomSelect
                   disabled={!canManage}
+                  size="sm"
+                  ariaLabel="Issue priority"
                   value={priority}
-                  onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs text-zinc-100"
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="urgent">Urgent</option>
-                </select>
+                  onChange={(val) => setPriority(val as TaskPriority)}
+                  options={[
+                    { value: "low", label: "Low", dotClass: "bg-zinc-400" },
+                    { value: "medium", label: "Medium", dotClass: "bg-sky-400" },
+                    { value: "high", label: "High", dotClass: "bg-amber-400" },
+                    { value: "urgent", label: "Urgent", dotClass: "bg-red-400" },
+                  ]}
+                />
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Sprint</label>
-                <select
+                <CustomSelect
                   disabled={!canManage}
+                  size="sm"
+                  ariaLabel="Issue sprint"
                   value={sprintId}
-                  onChange={(e) => setSprintId(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs text-zinc-100"
-                >
-                  <option value="">Backlog</option>
-                  {sprints.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name} ({s.status})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSprintId}
+                  options={[
+                    { value: "", label: "Backlog" },
+                    ...sprints.map((s) => ({
+                      value: s.id,
+                      label: s.name,
+                      badge: s.status,
+                    })),
+                  ]}
+                />
               </div>
             </div>
 
@@ -649,19 +653,22 @@ export function JiraIssueModal({
             {/* Parent / Epic Link */}
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">Parent / Epic</label>
-              <select
+              <CustomSelect
                 disabled={!canManage}
+                size="sm"
+                ariaLabel="Parent or Epic issue"
                 value={parentTaskId}
-                onChange={(e) => setParentTaskId(e.target.value)}
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs text-zinc-100"
-              >
-                <option value="">None (Top-level issue)</option>
-                {parentCandidates.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    [{p.code}] {p.title}
-                  </option>
-                ))}
-              </select>
+                onChange={setParentTaskId}
+                searchable="auto"
+                options={[
+                  { value: "", label: "None (Top-level issue)" },
+                  ...parentCandidates.map((p) => ({
+                    value: p.id,
+                    label: p.title,
+                    badge: p.code,
+                  })),
+                ]}
+              />
             </div>
 
             {/* Assignees */}
@@ -715,17 +722,19 @@ export function JiraIssueModal({
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Recurrence</label>
-                <select
+                <CustomSelect
                   disabled={!canManage}
+                  size="sm"
+                  ariaLabel="Issue recurrence"
                   value={recurrence}
-                  onChange={(e) => setRecurrence(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
-                >
-                  <option value="">One-time</option>
-                  <option value="daily">Daily</option>
-                  <option value="weekly">Weekly</option>
-                  <option value="monthly">Monthly</option>
-                </select>
+                  onChange={setRecurrence}
+                  options={[
+                    { value: "", label: "One-time" },
+                    { value: "daily", label: "Daily" },
+                    { value: "weekly", label: "Weekly" },
+                    { value: "monthly", label: "Monthly" },
+                  ]}
+                />
               </div>
             </div>
 

@@ -23,6 +23,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { api } from "@/lib/api";
 import { mergePresenceSettings } from "@/lib/presenceEngine";
 import type { SessionDTO, UserSummary } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { PresenceCustomizationPanel } from "./PresenceCustomizationPanel";
 import { AutoSavePreferencesPanel } from "./SaveStatusControls";
 import { PasswordInput } from "./PasswordInput";
@@ -693,18 +694,17 @@ export function SecurityModal({
                       <label htmlFor="profile-availability" className="block text-xs font-medium text-zinc-300 mb-1.5">
                         Availability
                       </label>
-                      <select
+                      <CustomSelect
                         id="profile-availability"
+                        ariaLabel="Availability"
+                        size="md"
                         value={statusVal}
-                        onChange={(e) => setStatusVal(e.target.value as UserSummary["status"])}
-                        className={inputClass}
-                      >
-                        {STATUS_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setStatusVal(val as UserSummary["status"])}
+                        options={STATUS_OPTIONS.map((opt) => ({
+                          value: opt.value,
+                          label: opt.label,
+                        }))}
+                      />
                     </div>
                     <div className="sm:col-span-2">
                       <label htmlFor="profile-custom-status" className="block text-xs font-medium text-zinc-300 mb-1.5">

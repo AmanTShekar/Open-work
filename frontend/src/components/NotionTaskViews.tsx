@@ -34,6 +34,7 @@ import {
   type DeadlinePresetKey,
 } from "@/lib/notionTasks";
 import type { TaskDTO, TaskPriority, TaskStatus, UserSummary } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 
 const STATUS_LABELS: { key: TaskStatus; label: string; dotClass: string }[] = [
   { key: "backlog", label: "Backlog", dotClass: "bg-zinc-400" },
@@ -571,17 +572,19 @@ export function QuickNotionTaskBar({
           )}
         </div>
 
-        <select
-          aria-label="Task priority"
+        <CustomSelect
+          ariaLabel="Task priority"
+          size="sm"
           value={priority}
-          onChange={(e) => setPriority(e.target.value as TaskPriority)}
-          className="rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200 focus:border-zinc-500 focus:outline-none"
-        >
-          <option value="low">Low Priority</option>
-          <option value="medium">Medium Priority</option>
-          <option value="high">High Priority</option>
-          <option value="urgent">Urgent</option>
-        </select>
+          onChange={(val) => setPriority(val as TaskPriority)}
+          options={[
+            { value: "low", label: "Low Priority", dotClass: "bg-zinc-400" },
+            { value: "medium", label: "Medium Priority", dotClass: "bg-sky-400" },
+            { value: "high", label: "High Priority", dotClass: "bg-amber-400" },
+            { value: "urgent", label: "Urgent", dotClass: "bg-red-400" },
+          ]}
+          minMenuWidth={155}
+        />
       </div>
     </form>
   );
@@ -741,21 +744,19 @@ export function NotionTaskDatabaseView({
                     onUpdateTask(t.id, { due_at: nextDue, clear_due_at: nextDue === null })
                   }
                 />
-                <select
-                  aria-label={`Status for ${t.title}`}
+                <CustomSelect
+                  ariaLabel={`Status for ${t.title}`}
                   disabled={!canManage}
+                  size="xs"
                   value={t.status}
-                  onChange={(e) =>
-                    void onUpdateTask(t.id, { status: e.target.value as TaskStatus })
-                  }
-                  className="rounded-lg border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-200"
-                >
-                  {STATUS_LABELS.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => void onUpdateTask(t.id, { status: val as TaskStatus })}
+                  options={STATUS_LABELS.map((s) => ({
+                    value: s.key,
+                    label: s.label,
+                    dotClass: s.dotClass,
+                  }))}
+                  minMenuWidth={150}
+                />
                 <div className="ml-auto inline-flex items-center gap-1.5">
                   <button
                     type="button"
@@ -938,47 +939,41 @@ export function NotionTaskDatabaseView({
                       />
                     </td>
                     <td className="px-3 py-3">
-                      <select
-                        aria-label={`Change status for ${t.title}`}
+                      <CustomSelect
+                        ariaLabel={`Change status for ${t.title}`}
                         disabled={!canManage}
+                        size="xs"
                         value={t.status}
-                        onChange={(e) =>
-                          void onUpdateTask(t.id, { status: e.target.value as TaskStatus })
+                        onChange={(val) =>
+                          void onUpdateTask(t.id, { status: val as TaskStatus })
                         }
-                        className="rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100"
-                      >
-                        {STATUS_LABELS.map((s) => (
-                          <option key={s.key} value={s.key}>
-                            {s.label}
-                          </option>
-                        ))}
-                      </select>
+                        options={STATUS_LABELS.map((s) => ({
+                          value: s.key,
+                          label: s.label,
+                          dotClass: s.dotClass,
+                        }))}
+                        minMenuWidth={150}
+                      />
                     </td>
                     <td className="px-3 py-3">
-                      <select
-                        aria-label={`Change priority for ${t.title}`}
+                      <CustomSelect
+                        ariaLabel={`Change priority for ${t.title}`}
                         disabled={!canManage}
+                        variant="pill"
+                        size="xs"
                         value={t.priority}
-                        onChange={(e) =>
-                          void onUpdateTask(t.id, { priority: e.target.value as TaskPriority })
+                        onChange={(val) =>
+                          void onUpdateTask(t.id, { priority: val as TaskPriority })
                         }
-                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold uppercase focus:outline-none ${
-                          PRIORITY_BADGE[t.priority]
-                        }`}
-                      >
-                        <option value="low" className="bg-zinc-950 text-zinc-200">
-                          Low
-                        </option>
-                        <option value="medium" className="bg-zinc-950 text-sky-200">
-                          Medium
-                        </option>
-                        <option value="high" className="bg-zinc-950 text-amber-200">
-                          High
-                        </option>
-                        <option value="urgent" className="bg-zinc-950 text-red-200">
-                          Urgent
-                        </option>
-                      </select>
+                        options={[
+                          { value: "low", label: "Low", dotClass: "bg-zinc-400" },
+                          { value: "medium", label: "Medium", dotClass: "bg-sky-400" },
+                          { value: "high", label: "High", dotClass: "bg-amber-400" },
+                          { value: "urgent", label: "Urgent", dotClass: "bg-red-400" },
+                        ]}
+                        triggerClassName={`uppercase text-[11px] font-semibold ${PRIORITY_BADGE[t.priority]}`}
+                        minMenuWidth={135}
+                      />
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { AutomationRuleDTO, AutomationRunDTO, ChannelDTO } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 
 interface AutomationHubProps {
   groupId: string;
@@ -83,6 +84,10 @@ export function AutomationHub({ groupId, canManage }: AutomationHubProps) {
 
     const actionConfig: Record<string, string> = {};
     if (actionType === "post_channel_message") {
+      if (!channelId) {
+        setError("Select a target channel for posting notifications.");
+        return;
+      }
       actionConfig.channel_id = channelId;
       actionConfig.message_template = messageTemplate.trim();
     } else if (actionType === "move_linked_tasks_status") {
@@ -230,28 +235,30 @@ export function AutomationHub({ groupId, canManage }: AutomationHubProps) {
 
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">When Trigger Fires</label>
-              <select
+              <CustomSelect
+                ariaLabel="Automation trigger event"
+                size="xs"
                 value={triggerEvent}
-                onChange={(e) => setTriggerEvent(e.target.value as AutomationRuleDTO["trigger_event"])}
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs"
-              >
-                {Object.entries(TRIGGER_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>{label}</option>
-                ))}
-              </select>
+                onChange={(val) => setTriggerEvent(val as AutomationRuleDTO["trigger_event"])}
+                options={Object.entries(TRIGGER_LABELS).map(([k, label]) => ({
+                  value: k,
+                  label,
+                }))}
+              />
             </div>
 
             <div>
               <label className="block text-[11px] text-zinc-400 mb-1">Then Run Action</label>
-              <select
+              <CustomSelect
+                ariaLabel="Automation action"
+                size="xs"
                 value={actionType}
-                onChange={(e) => setActionType(e.target.value as AutomationRuleDTO["action_type"])}
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs"
-              >
-                {Object.entries(ACTION_LABELS).map(([k, label]) => (
-                  <option key={k} value={k}>{label}</option>
-                ))}
-              </select>
+                onChange={(val) => setActionType(val as AutomationRuleDTO["action_type"])}
+                options={Object.entries(ACTION_LABELS).map(([k, label]) => ({
+                  value: k,
+                  label,
+                }))}
+              />
             </div>
           </div>
 
@@ -273,20 +280,32 @@ export function AutomationHub({ groupId, canManage }: AutomationHubProps) {
               <div className="flex gap-2">
                 <div className="flex-1">
                   <label className="block text-[11px] text-zinc-400 mb-1">Priority Filter</label>
-                  <select value={condPriority} onChange={(e) => setCondPriority(e.target.value)} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs">
-                    <option value="">Any priority</option>
-                    <option value="urgent">Urgent only</option>
-                    <option value="high">High only</option>
-                  </select>
+                  <CustomSelect
+                    ariaLabel="Priority filter"
+                    size="xs"
+                    value={condPriority}
+                    onChange={setCondPriority}
+                    options={[
+                      { value: "", label: "Any priority" },
+                      { value: "urgent", label: "Urgent only", dotClass: "bg-red-400" },
+                      { value: "high", label: "High only", dotClass: "bg-amber-400" },
+                    ]}
+                  />
                 </div>
                 {triggerEvent === "task.status_changed" && (
                   <div className="flex-1">
                     <label className="block text-[11px] text-zinc-400 mb-1">New Status Filter</label>
-                    <select value={condStatus} onChange={(e) => setCondStatus(e.target.value)} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs">
-                      <option value="">Any status</option>
-                      <option value="in_review">In Review</option>
-                      <option value="done">Done</option>
-                    </select>
+                    <CustomSelect
+                      ariaLabel="New status filter"
+                      size="xs"
+                      value={condStatus}
+                      onChange={setCondStatus}
+                      options={[
+                        { value: "", label: "Any status" },
+                        { value: "in_review", label: "In Review" },
+                        { value: "done", label: "Done" },
+                      ]}
+                    />
                   </div>
                 )}
               </div>
@@ -294,19 +313,21 @@ export function AutomationHub({ groupId, canManage }: AutomationHubProps) {
 
             {actionType === "post_channel_message" && (
               <div className="flex gap-2">
-                <div className="w-44">
+                <div className="w-48">
                   <label className="block text-[11px] text-zinc-400 mb-1">Target Channel</label>
-                  <select
-                    required
+                  <CustomSelect
+                    ariaLabel="Target channel"
+                    size="xs"
                     value={channelId}
-                    onChange={(e) => setChannelId(e.target.value)}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs"
-                  >
-                    {channels.length === 0 && <option value="">No text channels</option>}
-                    {channels.map((ch) => (
-                      <option key={ch.id} value={ch.id}>#{ch.name}</option>
-                    ))}
-                  </select>
+                    onChange={setChannelId}
+                    disabled={channels.length === 0}
+                    placeholder="No text channels"
+                    options={
+                      channels.length > 0
+                        ? channels.map((ch) => ({ value: ch.id, label: `#${ch.name}` }))
+                        : [{ value: "", label: "No text channels" }]
+                    }
+                  />
                 </div>
                 <div className="flex-1">
                   <label className="block text-[11px] text-zinc-400 mb-1">Message Template</label>
@@ -323,11 +344,17 @@ export function AutomationHub({ groupId, canManage }: AutomationHubProps) {
             {actionType === "move_linked_tasks_status" && (
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Target Task Status</label>
-                <select value={targetStatus} onChange={(e) => setTargetStatus(e.target.value)} className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs">
-                  <option value="in_review">In Review</option>
-                  <option value="done">Done</option>
-                  <option value="todo">To Do</option>
-                </select>
+                <CustomSelect
+                  ariaLabel="Target task status"
+                  size="xs"
+                  value={targetStatus}
+                  onChange={setTargetStatus}
+                  options={[
+                    { value: "in_review", label: "In Review" },
+                    { value: "done", label: "Done" },
+                    { value: "todo", label: "To Do" },
+                  ]}
+                />
               </div>
             )}
 

@@ -47,6 +47,7 @@ import {
 } from "./NotionTaskViews";
 import { PageAccessStatusStrip } from "./PageAccessEditor";
 import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
+import { CustomSelect } from "./CustomSelect";
 import { normalizePageIconKey, PAGE_ICON_OPTIONS, PageIcon } from "./PageIcon";
 import {
   ManualSaveButton,
@@ -560,23 +561,21 @@ export function NotionEditor({
           <div className="relative flex items-center gap-2 rounded-xl bg-zinc-900 border border-zinc-800 px-3 h-12 shrink-0">
             <PageIcon icon={icon} docType={page.doc_type} className="w-5 h-5" />
             {canEdit && (
-              <select
-                aria-label="Page Icon"
+              <CustomSelect
+                ariaLabel="Page Icon"
+                variant="ghost"
+                size="xs"
                 value={icon}
-                onChange={(e) => {
-                  const nextIcon = e.target.value;
+                onChange={(nextIcon) => {
                   iconRef.current = nextIcon;
                   setIcon(nextIcon);
                   syncDocDirty(titleRef.current, nextIcon);
                 }}
-                className="bg-transparent text-xs text-zinc-300 focus:outline-none cursor-pointer"
-              >
-                {PAGE_ICON_OPTIONS.map((opt) => (
-                  <option key={opt.key} value={opt.key}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+                options={PAGE_ICON_OPTIONS.map((opt) => ({
+                  value: opt.key,
+                  label: opt.label,
+                }))}
+              />
             )}
           </div>
           <input

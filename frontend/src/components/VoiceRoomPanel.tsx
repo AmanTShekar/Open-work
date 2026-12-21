@@ -42,6 +42,7 @@ import {
 } from "livekit-client";
 import { api } from "@/lib/api";
 import type { ChannelDTO, UserSummary } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { evaluateSpeechActivity, shapeEnvelopeBands, type VadSampleState } from "@/lib/voiceActivity";
 import {
   OpenWorkVoiceDspProcessor,
@@ -1896,38 +1897,40 @@ export function VoiceRoomPanel({
                     <label htmlFor="voice-input-device" className="block text-[11px] font-medium text-zinc-300 mb-1">
                       Input Microphone
                     </label>
-                    <select
+                    <CustomSelect
                       id="voice-input-device"
+                      ariaLabel="Input Microphone"
+                      size="sm"
                       value={audioPrefs.inputDeviceId}
-                      onChange={(e) => void switchDevice("audioinput", e.target.value)}
-                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                    >
-                      <option value="">System Default Mic</option>
-                      {devices.inputs.map((d, i) => (
-                        <option key={d.deviceId || i} value={d.deviceId}>
-                          {d.label || `Microphone ${i + 1}`}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => void switchDevice("audioinput", val)}
+                      options={[
+                        { value: "", label: "System Default Mic" },
+                        ...devices.inputs.map((d, i) => ({
+                          value: d.deviceId,
+                          label: d.label || `Microphone ${i + 1}`,
+                        })),
+                      ]}
+                    />
                   </div>
 
                   <div>
                     <label htmlFor="voice-output-device" className="block text-[11px] font-medium text-zinc-300 mb-1">
                       Output Speaker / Headphones
                     </label>
-                    <select
+                    <CustomSelect
                       id="voice-output-device"
+                      ariaLabel="Output Speaker or Headphones"
+                      size="sm"
                       value={audioPrefs.outputDeviceId}
-                      onChange={(e) => void switchDevice("audiooutput", e.target.value)}
-                      className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                    >
-                      <option value="">System Default Output</option>
-                      {devices.outputs.map((d, i) => (
-                        <option key={d.deviceId || i} value={d.deviceId}>
-                          {d.label || `Output Device ${i + 1}`}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => void switchDevice("audiooutput", val)}
+                      options={[
+                        { value: "", label: "System Default Output" },
+                        ...devices.outputs.map((d, i) => ({
+                          value: d.deviceId,
+                          label: d.label || `Output Device ${i + 1}`,
+                        })),
+                      ]}
+                    />
                   </div>
 
                   {canVideoScreen && devices.videos.length > 0 && (
@@ -1935,19 +1938,20 @@ export function VoiceRoomPanel({
                       <label htmlFor="voice-video-device" className="block text-[11px] font-medium text-zinc-300 mb-1">
                         Camera
                       </label>
-                      <select
+                      <CustomSelect
                         id="voice-video-device"
+                        ariaLabel="Camera device"
+                        size="sm"
                         value={audioPrefs.videoDeviceId}
-                        onChange={(e) => void switchDevice("videoinput", e.target.value)}
-                        className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-2 text-xs text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
-                      >
-                        <option value="">Default Camera</option>
-                        {devices.videos.map((d, i) => (
-                          <option key={d.deviceId || i} value={d.deviceId}>
-                            {d.label || `Camera ${i + 1}`}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => void switchDevice("videoinput", val)}
+                        options={[
+                          { value: "", label: "Default Camera" },
+                          ...devices.videos.map((d, i) => ({
+                            value: d.deviceId,
+                            label: d.label || `Camera ${i + 1}`,
+                          })),
+                        ]}
+                      />
                     </div>
                   )}
                 </div>

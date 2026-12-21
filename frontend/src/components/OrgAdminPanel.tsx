@@ -31,6 +31,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CustomSelect } from "./CustomSelect";
 import {
   PERM,
   type AuditLogDTO,
@@ -59,6 +60,8 @@ const OWNER_ROLE_PRESETS = {
     PERM.EDIT_DOCS |
     PERM.VIEW_TASKS |
     PERM.MANAGE_TASKS |
+    PERM.VIEW_JIRA |
+    PERM.MANAGE_JIRA |
     PERM.SEND_MESSAGES |
     PERM.ATTACH_FILES |
     PERM.VIEW_ASSETS |
@@ -73,6 +76,8 @@ const OWNER_ROLE_PRESETS = {
     PERM.EDIT_DOCS |
     PERM.VIEW_TASKS |
     PERM.MANAGE_TASKS |
+    PERM.VIEW_JIRA |
+    PERM.MANAGE_JIRA |
     PERM.SEND_MESSAGES |
     PERM.ATTACH_FILES |
     PERM.VIEW_ASSETS |
@@ -867,27 +872,31 @@ export function OrgAdminPanel({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-medium text-zinc-400">Default Server</label>
-                <select
+                <CustomSelect
+                  ariaLabel="Default Server"
+                  size="sm"
                   value={orgDefaultGroupId}
-                  onChange={(e) => setOrgDefaultGroupId(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
-                >
-                  <option value="">First active server</option>
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>{g.name}</option>
-                  ))}
-                </select>
+                  onChange={setOrgDefaultGroupId}
+                  options={[
+                    { value: "", label: "First active server" },
+                    ...groups.map((g) => ({ value: g.id, label: g.name })),
+                  ]}
+                  triggerClassName="min-h-[40px]"
+                />
               </div>
               <div className="space-y-1.5">
                 <label className="block text-[11px] font-medium text-zinc-400">Sign-Up Policy</label>
-                <select
+                <CustomSelect
+                  ariaLabel="Sign-Up Policy"
+                  size="sm"
                   value={orgRegMode}
-                  onChange={(e) => setOrgRegMode(e.target.value as "invite_only" | "open")}
-                  className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
-                >
-                  <option value="invite_only">Invite-Only (Recommended)</option>
-                  <option value="open">Open Self-Registration</option>
-                </select>
+                  onChange={(val) => setOrgRegMode(val as "invite_only" | "open")}
+                  options={[
+                    { value: "invite_only", label: "Invite-Only (Recommended)" },
+                    { value: "open", label: "Open Self-Registration" },
+                  ]}
+                  triggerClassName="min-h-[40px]"
+                />
               </div>
             </div>
 
@@ -975,30 +984,28 @@ export function OrgAdminPanel({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">
                   <label className="block text-[11px] font-medium text-zinc-400">Server</label>
-                  <select
+                  <CustomSelect
+                    ariaLabel="Invite server"
+                    size="sm"
                     value={inviteGroupId}
-                    onChange={(e) => setInviteGroupId(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
-                  >
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
-                    ))}
-                  </select>
+                    onChange={setInviteGroupId}
+                    options={groups.map((g) => ({ value: g.id, label: g.name }))}
+                    triggerClassName="min-h-[40px]"
+                  />
                 </div>
                 <div className="space-y-1">
                   <label className="block text-[11px] font-medium text-zinc-400">Role</label>
-                  <select
+                  <CustomSelect
+                    ariaLabel="Invite role"
+                    size="sm"
                     value={inviteRoleId}
-                    onChange={(e) => setInviteRoleId(e.target.value)}
-                    className="w-full min-h-[40px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white focus:border-zinc-600 focus:outline-none"
-                  >
-                    {inviteGroupRoles
+                    onChange={setInviteRoleId}
+                    options={inviteGroupRoles
                       .slice()
                       .sort((a, b) => b.position - a.position)
-                      .map((r) => (
-                        <option key={r.id} value={r.id}>{r.name}</option>
-                      ))}
-                  </select>
+                      .map((r) => ({ value: r.id, label: r.name, dotColor: r.color }))}
+                    triggerClassName="min-h-[40px]"
+                  />
                 </div>
               </div>
 
@@ -1114,17 +1121,18 @@ export function OrgAdminPanel({
               <h2 className="text-base font-semibold text-white">Channels &amp; Roles</h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <CustomSelect
+                ariaLabel="Selected server for channels and roles"
+                size="sm"
                 value={govGroupId}
-                onChange={(e) => setGovGroupId(e.target.value)}
-                className="min-h-[36px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 text-base sm:text-xs text-white"
-              >
-                {groups.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name} ({g.visibility})
-                  </option>
-                ))}
-              </select>
+                onChange={setGovGroupId}
+                options={groups.map((g) => ({
+                  value: g.id,
+                  label: g.name,
+                  badge: g.visibility,
+                }))}
+                className="min-w-[180px]"
+              />
               {onOpenRolesTab && govGroupId && (
                 <button
                   type="button"
@@ -1164,15 +1172,18 @@ export function OrgAdminPanel({
                       placeholder={chKind === "voice" ? "Standup Lounge" : "release-ops"}
                       className="sm:col-span-2 min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
                     />
-                    <select
+                    <CustomSelect
+                      ariaLabel="Channel type"
+                      size="sm"
                       value={chKind}
-                      onChange={(e) => setChKind(e.target.value as "text" | "voice" | "git_feed")}
-                      className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                    >
-                      <option value="text">Text (#)</option>
-                      <option value="voice">Voice &amp; Video</option>
-                      <option value="git_feed">Git Feed</option>
-                    </select>
+                      onChange={(val) => setChKind(val as "text" | "voice" | "git_feed")}
+                      options={[
+                        { value: "text", label: "Text (#)" },
+                        { value: "voice", label: "Voice & Video" },
+                        { value: "git_feed", label: "Git Feed" },
+                      ]}
+                      triggerClassName="min-h-[38px]"
+                    />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input
@@ -1182,14 +1193,17 @@ export function OrgAdminPanel({
                       placeholder="Topic (optional)"
                       className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
                     />
-                    <select
+                    <CustomSelect
+                      ariaLabel="Channel visibility"
+                      size="sm"
                       value={chVis}
-                      onChange={(e) => setChVis(e.target.value as "open" | "private")}
-                      className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                    >
-                      <option value="open">Open to Server</option>
-                      <option value="private">Private (Roles / Members)</option>
-                    </select>
+                      onChange={(val) => setChVis(val as "open" | "private")}
+                      options={[
+                        { value: "open", label: "Open to Server" },
+                        { value: "private", label: "Private (Roles / Members)" },
+                      ]}
+                      triggerClassName="min-h-[38px]"
+                    />
                   </div>
 
                   {chVis === "private" && (
@@ -1295,17 +1309,20 @@ export function OrgAdminPanel({
                       placeholder="Role name (e.g. QA Lead)"
                       className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
                     />
-                    <select
+                    <CustomSelect
+                      ariaLabel="Role permission template"
+                      size="sm"
                       value={quickRolePreset}
-                      onChange={(e) => setQuickRolePreset(e.target.value as keyof typeof OWNER_ROLE_PRESETS)}
-                      className="min-h-[38px] rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-base sm:text-xs text-white"
-                    >
-                      <option value="admin">Group Admin</option>
-                      <option value="lead">Lead (Manage Channels &amp; Users)</option>
-                      <option value="builder">Builder (Docs, Tasks, Git, Voice)</option>
-                      <option value="contributor">Contributor (Chat, Docs, Media)</option>
-                      <option value="viewer">Viewer (Read Only)</option>
-                    </select>
+                      onChange={(val) => setQuickRolePreset(val as keyof typeof OWNER_ROLE_PRESETS)}
+                      options={[
+                        { value: "admin", label: "Group Admin" },
+                        { value: "lead", label: "Lead (Manage Channels & Users)" },
+                        { value: "builder", label: "Builder (Docs, Tasks, Git, Voice)" },
+                        { value: "contributor", label: "Contributor (Chat, Docs, Media)" },
+                        { value: "viewer", label: "Viewer (Read Only)" },
+                      ]}
+                      triggerClassName="min-h-[38px]"
+                    />
                   </div>
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2">
@@ -1689,19 +1706,22 @@ export function OrgAdminPanel({
                   {govGroupId && govRoles.length > 0 && (
                     <div className="space-y-1">
                       <label className="block text-[11px] text-zinc-400">Role in Selected Server</label>
-                      <select
+                      <CustomSelect
                         disabled={assigningUserId === u.id}
+                        ariaLabel={`Assign role for ${u.display_name}`}
+                        size="sm"
                         value={curMem?.role_id || ""}
-                        onChange={(e) => {
-                          if (e.target.value) void handleAssignUserRole(u.id, e.target.value);
+                        placeholder={curMem ? curMem.role_name : "Assign role..."}
+                        onChange={(val) => {
+                          if (val) void handleAssignUserRole(u.id, val);
                         }}
-                        className="w-full min-h-[42px] rounded-xl border border-zinc-700 bg-zinc-950 px-3 text-base sm:text-xs text-zinc-100"
-                      >
-                        <option value="">{curMem ? curMem.role_name : "Assign role..."}</option>
-                        {govRoles.map((r) => (
-                          <option key={r.id} value={r.id}>{r.name}</option>
-                        ))}
-                      </select>
+                        options={govRoles.map((r) => ({
+                          value: r.id,
+                          label: r.name,
+                          dotColor: r.color,
+                        }))}
+                        triggerClassName="min-h-[42px]"
+                      />
                     </div>
                   )}
 
@@ -1806,19 +1826,22 @@ export function OrgAdminPanel({
                       {govGroupId && govRoles.length > 0 ? (() => {
                         const curMem = govMembers.find((m) => m.user_id === u.id);
                         return (
-                          <select
+                          <CustomSelect
                             disabled={assigningUserId === u.id}
+                            ariaLabel={`Assign role for ${u.display_name}`}
+                            size="xs"
                             value={curMem?.role_id || ""}
-                            onChange={(e) => {
-                              if (e.target.value) void handleAssignUserRole(u.id, e.target.value);
+                            placeholder={curMem ? curMem.role_name : "Assign role..."}
+                            onChange={(val) => {
+                              if (val) void handleAssignUserRole(u.id, val);
                             }}
-                            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-100"
-                          >
-                            <option value="">{curMem ? curMem.role_name : "Assign role..."}</option>
-                            {govRoles.map((r) => (
-                              <option key={r.id} value={r.id}>{r.name}</option>
-                            ))}
-                          </select>
+                            options={govRoles.map((r) => ({
+                              value: r.id,
+                              label: r.name,
+                              dotColor: r.color,
+                            }))}
+                            minMenuWidth={165}
+                          />
                         );
                       })() : (
                         <span className="text-xs text-zinc-500">—</span>

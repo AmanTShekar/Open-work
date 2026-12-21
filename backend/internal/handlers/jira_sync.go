@@ -228,7 +228,7 @@ func (e *Env) verifyJiraAuth(ctx context.Context, siteURL, email, token, project
 func (e *Env) GetJiraConnection(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 
@@ -265,7 +265,7 @@ func (e *Env) GetJiraConnection(c *fiber.Ctx) error {
 func (e *Env) UpsertJiraConnection(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 
@@ -359,7 +359,7 @@ func (e *Env) UpsertJiraConnection(c *fiber.Ctx) error {
 func (e *Env) DeleteJiraConnection(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 	_, _ = e.Pool.Exec(c.Context(), `DELETE FROM jira_connections WHERE work_group_id = $1`, groupID)
@@ -369,7 +369,7 @@ func (e *Env) DeleteJiraConnection(c *fiber.Ctx) error {
 func (e *Env) TestJiraConnection(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 	conn, token, err := e.loadJiraConnection(c.Context(), groupID)
@@ -519,7 +519,7 @@ func (e *Env) upsertJiraIssueIntoGroup(ctx context.Context, groupID, actorUID st
 func (e *Env) PullJiraIssues(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 
@@ -681,7 +681,7 @@ func (e *Env) PushTaskToJira(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	taskID := c.Params("taskId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 

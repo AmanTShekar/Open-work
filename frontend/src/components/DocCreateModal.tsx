@@ -28,6 +28,7 @@ import {
   type PageAccessConfig,
 } from "@/lib/pageAccess";
 import type { PageDTO, RoleDTO } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { PageAccessEditor } from "./PageAccessEditor";
 import { PAGE_ICON_OPTIONS, PageIcon } from "./PageIcon";
 
@@ -341,25 +342,29 @@ export function DocCreateModal({
                 <label htmlFor="doc-create-icon" className="block text-[11px] font-semibold uppercase tracking-wider text-zinc-400 mb-1">
                   Icon
                 </label>
-                <div className="flex items-center gap-2 h-10 rounded-xl border border-zinc-800 bg-zinc-950 px-2.5">
+                <div className="flex items-center gap-2 h-10 rounded-xl border border-zinc-800 bg-zinc-950 pl-2.5 pr-1">
                   <PageIcon
                     icon={iconOverride === "auto" ? activeTemplate.icon : iconOverride}
                     docType={activeTemplate.docType}
                     className="w-4 h-4 shrink-0"
                   />
-                  <select
+                  <CustomSelect
                     id="doc-create-icon"
+                    ariaLabel="Document or Sheet Icon"
+                    variant="ghost"
+                    size="xs"
                     value={iconOverride}
-                    onChange={(e) => setIconOverride(e.target.value)}
-                    className="w-full bg-transparent text-xs text-zinc-200 focus:outline-none cursor-pointer"
-                  >
-                    <option value="auto">Auto (Template)</option>
-                    {PAGE_ICON_OPTIONS.map((opt) => (
-                      <option key={opt.key} value={opt.key}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setIconOverride}
+                    options={[
+                      { value: "auto", label: "Auto (Template)" },
+                      ...PAGE_ICON_OPTIONS.map((opt) => ({
+                        value: opt.key,
+                        label: opt.label,
+                      })),
+                    ]}
+                    className="flex-1 min-w-0"
+                    triggerClassName="w-full"
+                  />
                 </div>
               </div>
             </div>

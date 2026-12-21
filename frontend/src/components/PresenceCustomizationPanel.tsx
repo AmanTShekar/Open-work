@@ -9,6 +9,7 @@ import {
   mergePresenceSettings,
 } from "@/lib/presenceEngine";
 import type { ActiveRingStyle, PresenceSettings, UserSummary } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { PersonalizedAvatar } from "./UserProfileUI";
 
 const AWAY_TIMEOUT_OPTIONS = [
@@ -394,18 +395,17 @@ export function PresenceCustomizationPanel({
             <label htmlFor="away-timeout-select" className="block text-xs font-medium text-zinc-300 mb-1.5">
               Mark me Away (Idle) when inactive
             </label>
-            <select
+            <CustomSelect
               id="away-timeout-select"
-              value={settings.away_timeout_minutes}
-              onChange={(e) => updateField("away_timeout_minutes", Number(e.target.value))}
-              className={inputClass}
-            >
-              {AWAY_TIMEOUT_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              ariaLabel="Mark me Away when inactive"
+              size="md"
+              value={String(settings.away_timeout_minutes)}
+              onChange={(val) => updateField("away_timeout_minutes", Number(val))}
+              options={AWAY_TIMEOUT_OPTIONS.map((opt) => ({
+                value: String(opt.value),
+                label: opt.label,
+              }))}
+            />
             <p className="text-xs text-zinc-400 mt-1.5">
               Restores Online immediately when keyboard, pointer, or window focus returns.
             </p>
@@ -512,35 +512,39 @@ export function PresenceCustomizationPanel({
                 </div>
                 <div>
                   <label htmlFor="work-hours-status" className="block text-xs text-zinc-300 mb-1.5">During Hours</label>
-                  <select
+                  <CustomSelect
                     id="work-hours-status"
+                    ariaLabel="Status during working hours"
+                    size="md"
                     value={settings.work_hours_status}
-                    onChange={(e) =>
-                      updateField("work_hours_status", e.target.value as "online" | "dnd")
+                    onChange={(val) =>
+                      updateField("work_hours_status", val as "online" | "dnd")
                     }
-                    className={inputClass}
-                  >
-                    <option value="online">Online</option>
-                    <option value="dnd">Do Not Disturb</option>
-                  </select>
+                    options={[
+                      { value: "online", label: "Online", dotClass: "bg-emerald-400" },
+                      { value: "dnd", label: "Do Not Disturb", dotClass: "bg-red-400" },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label htmlFor="out-hours-status" className="block text-xs text-zinc-300 mb-1.5">Outside Hours</label>
-                  <select
+                  <CustomSelect
                     id="out-hours-status"
+                    ariaLabel="Status outside working hours"
+                    size="md"
                     value={settings.out_of_hours_status}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       updateField(
                         "out_of_hours_status",
-                        e.target.value as "idle" | "dnd" | "offline"
+                        val as "idle" | "dnd" | "offline"
                       )
                     }
-                    className={inputClass}
-                  >
-                    <option value="idle">Idle / Away</option>
-                    <option value="dnd">Do Not Disturb</option>
-                    <option value="offline">Offline</option>
-                  </select>
+                    options={[
+                      { value: "idle", label: "Idle / Away", dotClass: "bg-amber-400" },
+                      { value: "dnd", label: "Do Not Disturb", dotClass: "bg-red-400" },
+                      { value: "offline", label: "Offline", dotClass: "bg-zinc-500" },
+                    ]}
+                  />
                 </div>
               </div>
 

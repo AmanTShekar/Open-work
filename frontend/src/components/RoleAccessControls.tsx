@@ -3,6 +3,7 @@
 import React from "react";
 import { Check } from "lucide-react";
 import type { RoleDTO } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 
 interface RoleAccessPickerProps {
   roles: RoleDTO[];
@@ -80,29 +81,30 @@ export function RoleAccessPicker({
       </div>
 
       <div className={compact ? "flex items-center justify-between gap-2" : ""}>
-        <label className="block text-[11px] text-zinc-400 mb-1">
+        <label className={compact ? "text-[11px] text-zinc-400 shrink-0" : "block text-[11px] text-zinc-400 mb-1"}>
           {compact ? "Or Role & Senior" : "Or Include Role Hierarchy (optional)"}
         </label>
-        <select
+        <CustomSelect
           disabled={disabled}
-          value={minRolePosition}
-          onChange={(e) =>
+          size="xs"
+          ariaLabel="Role hierarchy minimum"
+          value={String(minRolePosition)}
+          onChange={(val) =>
             onChange({
-              min_role_position: Number(e.target.value),
+              min_role_position: Number(val),
               allowed_role_ids: allowedRoleIds,
             })
           }
-          className={`${
-            compact ? "max-w-[185px]" : "w-full"
-          } rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] text-zinc-100`}
-        >
-          <option value={0}>Selected roles only</option>
-          {roles.map((r) => (
-            <option key={r.id} value={r.position}>
-              {r.name} &amp; senior
-            </option>
-          ))}
-        </select>
+          options={[
+            { value: "0", label: "Selected roles only" },
+            ...roles.map((r) => ({
+              value: String(r.position),
+              label: `${r.name} & senior`,
+              dotColor: r.color || undefined,
+            })),
+          ]}
+          className={compact ? "max-w-[195px] flex-1" : "w-full"}
+        />
       </div>
     </div>
   );
@@ -123,24 +125,25 @@ export function EditRoleSelect({
 }) {
   return (
     <div className={compact ? "flex items-center justify-between gap-2" : ""}>
-      <label className={compact ? "text-[11px] text-zinc-400" : "block text-[11px] text-zinc-300 mb-1"}>
+      <label className={compact ? "text-[11px] text-zinc-400 shrink-0" : "block text-[11px] text-zinc-300 mb-1"}>
         Edit Access
       </label>
-      <select
+      <CustomSelect
         disabled={disabled}
-        value={value}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className={`${
-          compact ? "max-w-[185px]" : "w-full"
-        } rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-[11px] text-zinc-100`}
-      >
-        <option value={0}>Creator &amp; Editors</option>
-        {roles.map((r) => (
-          <option key={r.id} value={r.position}>
-            {r.name} &amp; senior
-          </option>
-        ))}
-      </select>
+        size="xs"
+        ariaLabel="Minimum role for edit access"
+        value={String(value)}
+        onChange={(val) => onChange(Number(val))}
+        options={[
+          { value: "0", label: "Creator & Editors" },
+          ...roles.map((r) => ({
+            value: String(r.position),
+            label: `${r.name} & senior`,
+            dotColor: r.color || undefined,
+          })),
+        ]}
+        className={compact ? "max-w-[195px] flex-1" : "w-full"}
+      />
     </div>
   );
 }

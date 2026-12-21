@@ -10,6 +10,7 @@ import {
   PictureInPicture2,
 } from "lucide-react";
 import { classifyVideoFile } from "@/lib/filePreview";
+import { CustomSelect } from "./CustomSelect";
 import { MediaPreviewSkeleton } from "./MediaSkeletons";
 
 interface VideoPreviewProps {
@@ -93,18 +94,19 @@ export function VideoPreview({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          <select
-            aria-label="Playback speed"
-            value={speed}
-            onChange={(e) => changeSpeed(Number(e.target.value))}
-            className="rounded-lg border border-zinc-800 bg-zinc-950 px-2 py-1 text-[11px] font-mono text-zinc-200"
-          >
-            {SPEED_OPTIONS.map((s) => (
-              <option key={s} value={s}>
-                {s}x
-              </option>
-            ))}
-          </select>
+          <CustomSelect
+            ariaLabel="Playback speed"
+            size="xs"
+            align="right"
+            value={String(speed)}
+            onChange={(val) => changeSpeed(Number(val))}
+            options={SPEED_OPTIONS.map((s) => ({
+              value: String(s),
+              label: `${s}x`,
+            }))}
+            className="w-20"
+            minMenuWidth={100}
+          />
 
           <button
             type="button"

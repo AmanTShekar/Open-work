@@ -675,10 +675,12 @@ export const PERM = {
   VIEW_AUDIT_LOG: 1 << 15,
   VIEW_ASSETS: 1 << 16,
   EDIT_ASSETS: 1 << 17,
+  VIEW_JIRA: 1 << 18,
+  MANAGE_JIRA: 1 << 19,
   ADMINISTRATOR: 2 ** 50,
 } as const;
 
-/** Checks a Discord-style permission bitmask safely in JS (handles 50-bit Admin flag via BigInt). */
+/** Checks a workspace permission bitmask safely in JS (handles 50-bit Admin flag via BigInt). */
 export function hasPerm(bitmask: number, required: number, isOrgOwner: boolean): boolean {
   if (isOrgOwner) return true;
   const mask = BigInt(bitmask);
@@ -686,4 +688,14 @@ export function hasPerm(bitmask: number, required: number, isOrgOwner: boolean):
   if ((mask & adminBit) !== BigInt(0)) return true;
   const req = BigInt(required);
   return (mask & req) === req;
+}
+
+/** Checks whether a permission bitmask satisfies any flag in candidateMask (or Admin/Owner override). */
+export function hasAnyPerm(bitmask: number, candidateMask: number, isOrgOwner: boolean): boolean {
+  if (isOrgOwner) return true;
+  const mask = BigInt(bitmask);
+  const adminBit = BigInt(1) << BigInt(50);
+  if ((mask & adminBit) !== BigInt(0)) return true;
+  const cand = BigInt(candidateMask);
+  return (mask & cand) !== BigInt(0);
 }

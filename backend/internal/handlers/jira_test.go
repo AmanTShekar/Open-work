@@ -112,3 +112,22 @@ func TestJiraSyncClientAndADF(t *testing.T) {
 	}
 }
 
+func TestTouchesJiraIssueFields(t *testing.T) {
+	if touchesJiraIssueFields("task", nil, nil, "", "") {
+		t.Fatal("plain task should not be flagged as Jira-specific")
+	}
+	if touchesJiraIssueFields("subtask", nil, nil, "", "") {
+		t.Fatal("plain subtask checklist should not be flagged as Jira-specific")
+	}
+	spID := "sprint-1"
+	pts := 3
+	if !touchesJiraIssueFields("story", nil, nil, "", "") ||
+		!touchesJiraIssueFields("epic", nil, nil, "", "") ||
+		!touchesJiraIssueFields("bug", nil, nil, "", "") ||
+		!touchesJiraIssueFields("task", &spID, nil, "", "") ||
+		!touchesJiraIssueFields("task", nil, &pts, "", "") ||
+		!touchesJiraIssueFields("task", nil, nil, "ENG-12", "") {
+		t.Fatal("expected Jira issue types, sprint, points, and external keys to require PermManageJira")
+	}
+}
+

@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { ChannelDTO, OrgInviteDTO, RoleDTO, WorkGroupSummary } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { RoleBadge } from "./IdentityBadges";
 
 interface InviteModalProps {
@@ -305,39 +306,39 @@ export function InviteModal({
                 <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
                   Target Work Group / Server
                 </label>
-                <select
+                <CustomSelect
+                  ariaLabel="Target Work Group or Server"
+                  size="sm"
                   value={selectedGroupId}
-                  onChange={(e) => {
-                    setSelectedGroupId(e.target.value);
+                  onChange={(val) => {
+                    setSelectedGroupId(val);
                     setSelectedChannelIds([]);
                   }}
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
-                >
-                  {groups.map((g) => (
-                    <option key={g.id} value={g.id}>
-                      {g.name} ({g.visibility})
-                    </option>
-                  ))}
-                </select>
+                  options={groups.map((g) => ({
+                    value: g.id,
+                    label: g.name,
+                    badge: g.visibility,
+                  }))}
+                />
               </div>
               <div>
                 <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
                   Assigned Role
                 </label>
-                <select
+                <CustomSelect
+                  ariaLabel="Assigned Role"
+                  size="sm"
                   value={selectedRoleId}
-                  onChange={(e) => setSelectedRoleId(e.target.value)}
-                  className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
-                >
-                  {groupRoles
+                  onChange={setSelectedRoleId}
+                  options={groupRoles
                     .slice()
                     .sort((a, b) => b.position - a.position)
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} (Lvl {r.position})
-                      </option>
-                    ))}
-                </select>
+                    .map((r) => ({
+                      value: r.id,
+                      label: `${r.name} (Lvl ${r.position})`,
+                      dotColor: r.color,
+                    }))}
+                />
               </div>
 
               {privateChannels.length > 0 && (
@@ -382,32 +383,36 @@ export function InviteModal({
                   <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
                     Expires After
                   </label>
-                  <select
-                    value={expiresHours}
-                    onChange={(e) => setExpiresHours(Number(e.target.value))}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
-                  >
-                    <option value={24}>24 hours</option>
-                    <option value={168}>7 days</option>
-                    <option value={720}>30 days</option>
-                    <option value={0}>Never expires</option>
-                  </select>
+                  <CustomSelect
+                    ariaLabel="Link invite expiration"
+                    size="sm"
+                    value={String(expiresHours)}
+                    onChange={(val) => setExpiresHours(Number(val))}
+                    options={[
+                      { value: "24", label: "24 hours" },
+                      { value: "168", label: "7 days" },
+                      { value: "720", label: "30 days" },
+                      { value: "0", label: "Never expires" },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
                     Max Uses
                   </label>
-                  <select
-                    value={maxUses}
-                    onChange={(e) => setMaxUses(Number(e.target.value))}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
-                  >
-                    <option value={0}>Unlimited uses</option>
-                    <option value={1}>1 use (single person)</option>
-                    <option value={5}>5 uses</option>
-                    <option value={10}>10 uses</option>
-                    <option value={25}>25 uses</option>
-                  </select>
+                  <CustomSelect
+                    ariaLabel="Invite link max uses"
+                    size="sm"
+                    value={String(maxUses)}
+                    onChange={(val) => setMaxUses(Number(val))}
+                    options={[
+                      { value: "0", label: "Unlimited uses" },
+                      { value: "1", label: "1 use (single person)" },
+                      { value: "5", label: "5 uses" },
+                      { value: "10", label: "10 uses" },
+                      { value: "25", label: "25 uses" },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -456,16 +461,18 @@ export function InviteModal({
                   <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">
                     Expires After
                   </label>
-                  <select
-                    value={expiresHours}
-                    onChange={(e) => setExpiresHours(Number(e.target.value))}
-                    className="w-full rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-100"
-                  >
-                    <option value={24}>24 hours</option>
-                    <option value={168}>7 days</option>
-                    <option value={720}>30 days</option>
-                    <option value={0}>Never expires</option>
-                  </select>
+                  <CustomSelect
+                    ariaLabel="Email invite expiration"
+                    size="sm"
+                    value={String(expiresHours)}
+                    onChange={(val) => setExpiresHours(Number(val))}
+                    options={[
+                      { value: "24", label: "24 hours" },
+                      { value: "168", label: "7 days" },
+                      { value: "720", label: "30 days" },
+                      { value: "0", label: "Never expires" },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-zinc-400 mb-1.5">

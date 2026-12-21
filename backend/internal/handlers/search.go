@@ -274,7 +274,16 @@ func (e *Env) GlobalSearch(c *fiber.Ctx) error {
 			LEFT JOIN group_memberships gm ON gm.work_group_id = wg.id AND gm.user_id = $1
 			LEFT JOIN roles r ON r.id = gm.role_id
 			WHERE wg.archived_at IS NULL AND t.deleted_at IS NULL
-			  AND ((`+effectiveGroupPermSQL+` & ($4::bigint | $6::bigint)) <> 0)
+			  AND ((`+effectiveGroupPermSQL+` & ($4::bigint | $6::bigint | $8::bigint)) <> 0)
+			  AND (
+				((`+effectiveGroupPermSQL+` & ($4::bigint | $8::bigint)) <> 0)
+				OR (
+					t.issue_type IN ('task', 'subtask')
+					AND t.sprint_id IS NULL
+					AND COALESCE(t.external_jira_key, '') = ''
+					AND t.story_points IS NULL
+				)
+			  )
 			  AND (
 				(setweight(to_tsvector('english', coalesce(t.code, '') || ' ' || coalesce(t.external_jira_key, '') || ' ' || coalesce(t.title, '')), 'A') ||
 				 setweight(to_tsvector('english', coalesce(t.description, '') || ' ' || coalesce(ow_extract_task_tags(t.tags), '')), 'B')) @@ tsq.q
@@ -291,7 +300,7 @@ func (e *Env) GlobalSearch(c *fiber.Ctx) error {
 			  )
 			ORDER BY rank DESC, t.updated_at DESC
 			LIMIT 12
-		`, uid, isOwner, pattern, adminBit, baseline, rbac.PermViewTasks, q); err == nil {
+		`, uid, isOwner, pattern, adminBit, baseline, rbac.PermViewTasks, q, rbac.PermViewJira); err == nil {
 			for rows.Next() {
 				var id, wgID, code, title, status, wgName, snippet string
 				var rank float64

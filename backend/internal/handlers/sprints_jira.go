@@ -47,7 +47,7 @@ type TaskCommentDTO struct {
 func (e *Env) ListSprints(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 
@@ -87,7 +87,7 @@ func (e *Env) ListSprints(c *fiber.Ctx) error {
 func (e *Env) CreateSprint(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 
@@ -126,7 +126,7 @@ func (e *Env) UpdateSprint(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	sprintID := c.Params("sprintId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 
@@ -163,7 +163,7 @@ func (e *Env) StartSprint(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	sprintID := c.Params("sprintId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 
@@ -209,7 +209,7 @@ func (e *Env) CompleteSprint(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	sprintID := c.Params("sprintId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 
@@ -271,7 +271,7 @@ func (e *Env) DeleteSprint(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	sprintID := c.Params("sprintId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 
@@ -291,8 +291,12 @@ func (e *Env) ListTaskComments(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	taskID := c.Params("taskId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewTasks); err != nil {
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+	if !rbac.HasAny(acc.Permissions, rbac.PermViewTasks|rbac.PermViewJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
 	}
 
 	rows, err := e.Pool.Query(c.Context(), `
@@ -324,8 +328,12 @@ func (e *Env) CreateTaskComment(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
 	taskID := c.Params("taskId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewTasks); err != nil {
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
 		return handleRBACErr(c, err)
+	}
+	if !rbac.HasAny(acc.Permissions, rbac.PermViewTasks|rbac.PermViewJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
 	}
 
 	var body struct {
@@ -347,7 +355,7 @@ func (e *Env) CreateTaskComment(c *fiber.Ctx) error {
 	}
 
 	var cm TaskCommentDTO
-	err := e.Pool.QueryRow(c.Context(), `
+	err = e.Pool.QueryRow(c.Context(), `
 		WITH ins AS (
 			INSERT INTO task_comments (task_id, author_id, body)
 			VALUES ($1, $2, $3)
@@ -398,11 +406,13 @@ func (e *Env) DeleteTaskComment(c *fiber.Ctx) error {
 	groupID := c.Params("groupId")
 	taskID := c.Params("taskId")
 	commentID := c.Params("commentId")
-	canManage := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks) == nil
-	if !canManage {
-		if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermViewTasks); err != nil {
-			return handleRBACErr(c, err)
-		}
+	acc, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
+		return handleRBACErr(c, err)
+	}
+	canManage := rbac.HasAny(acc.Permissions, rbac.PermManageTasks|rbac.PermManageJira, isOwner)
+	if !canManage && !rbac.HasAny(acc.Permissions, rbac.PermViewTasks|rbac.PermViewJira, isOwner) {
+		return handleRBACErr(c, rbac.ErrForbidden)
 	}
 
 	cmd, err := e.Pool.Exec(c.Context(), `
@@ -584,7 +594,7 @@ func parseJiraCSV(raw string) ([]jiraImportRow, error) {
 func (e *Env) ImportJiraCSV(c *fiber.Ctx) error {
 	uid, isOwner := security.CurrentUser(c)
 	groupID := c.Params("groupId")
-	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageTasks); err != nil {
+	if err := rbac.RequireGroupPerm(c.Context(), e.Pool, groupID, uid, isOwner, rbac.PermManageJira); err != nil {
 		return handleRBACErr(c, err)
 	}
 

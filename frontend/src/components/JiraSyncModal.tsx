@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { Check, CheckCircle2, Copy, Download, Link2, RefreshCw, Unplug, X } from "lucide-react";
 import { api } from "@/lib/api";
 import type { JiraConnectionDTO, SprintDTO } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { PasswordInput } from "./PasswordInput";
 
 export function JiraSyncModal({
@@ -284,18 +285,23 @@ export function JiraSyncModal({
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <select
+                <CustomSelect
+                  size="sm"
+                  ariaLabel="Target sprint for synced Jira pulls"
                   value={targetSprintId}
-                  onChange={(e) => setTargetSprintId(e.target.value)}
-                  className="flex-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-200"
-                >
-                  <option value="">Assign new pulls to: Product Backlog</option>
-                  {sprints
-                    .filter((s) => s.status !== "completed")
-                    .map((s) => (
-                      <option key={s.id} value={s.id}>Assign new pulls to: {s.name}</option>
-                    ))}
-                </select>
+                  onChange={setTargetSprintId}
+                  options={[
+                    { value: "", label: "Assign new pulls to: Product Backlog" },
+                    ...sprints
+                      .filter((s) => s.status !== "completed")
+                      .map((s) => ({
+                        value: s.id,
+                        label: `Assign new pulls to: ${s.name}`,
+                        badge: s.status,
+                      })),
+                  ]}
+                  className="flex-1 min-w-[200px]"
+                />
                 <button
                   type="button"
                   disabled={pulling}

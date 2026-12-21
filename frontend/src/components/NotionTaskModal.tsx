@@ -34,6 +34,7 @@ import type {
   TaskStatus,
   UserSummary,
 } from "@/lib/types";
+import { CustomSelect } from "./CustomSelect";
 import { InlineAssigneePicker } from "./NotionTaskViews";
 
 const STATUS_OPTIONS: { key: TaskStatus; label: string }[] = [
@@ -513,32 +514,33 @@ export function NotionTaskModal({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Status</label>
-                <select
+                <CustomSelect
                   disabled={!canManage}
+                  size="sm"
+                  ariaLabel="Task status"
                   value={status}
-                  onChange={(e) => setStatus(e.target.value as TaskStatus)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs text-zinc-100"
-                >
-                  {STATUS_OPTIONS.map((s) => (
-                    <option key={s.key} value={s.key}>
-                      {s.label}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setStatus(val as TaskStatus)}
+                  options={STATUS_OPTIONS.map((s) => ({
+                    value: s.key,
+                    label: s.label,
+                  }))}
+                />
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Priority</label>
-                <select
+                <CustomSelect
                   disabled={!canManage}
+                  size="sm"
+                  ariaLabel="Task priority"
                   value={priority}
-                  onChange={(e) => setPriority(e.target.value as TaskPriority)}
-                  className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-2 text-xs text-zinc-100"
-                >
-                  <option value="low">Low</option>
-                  <option value="medium">Medium</option>
-                  <option value="high">High</option>
-                  <option value="urgent">Urgent</option>
-                </select>
+                  onChange={(val) => setPriority(val as TaskPriority)}
+                  options={[
+                    { value: "low", label: "Low", dotClass: "bg-zinc-400" },
+                    { value: "medium", label: "Medium", dotClass: "bg-sky-400" },
+                    { value: "high", label: "High", dotClass: "bg-amber-400" },
+                    { value: "urgent", label: "Urgent", dotClass: "bg-red-400" },
+                  ]}
+                />
               </div>
             </div>
 
@@ -599,17 +601,19 @@ export function NotionTaskModal({
               <label className="flex items-center gap-1 text-[11px] text-zinc-400 mb-1">
                 <Clock className="w-3 h-3" /> Repeat
               </label>
-              <select
+              <CustomSelect
                 disabled={!canManage}
+                size="sm"
+                ariaLabel="Task recurrence"
                 value={recurrence}
-                onChange={(e) => setRecurrence(e.target.value)}
-                className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100"
-              >
-                <option value="">One-time</option>
-                <option value="daily">Daily</option>
-                <option value="weekly">Weekly</option>
-                <option value="monthly">Monthly</option>
-              </select>
+                onChange={setRecurrence}
+                options={[
+                  { value: "", label: "One-time" },
+                  { value: "daily", label: "Daily" },
+                  { value: "weekly", label: "Weekly" },
+                  { value: "monthly", label: "Monthly" },
+                ]}
+              />
             </div>
 
             <div>

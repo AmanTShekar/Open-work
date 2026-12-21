@@ -22,6 +22,8 @@ const (
 	PermViewAuditLog  int64 = 1 << 15
 	PermViewAssets    int64 = 1 << 16
 	PermEditAssets    int64 = 1 << 17
+	PermViewJira      int64 = 1 << 18
+	PermManageJira    int64 = 1 << 19
 	PermAdministrator int64 = 1 << 50
 
 	// OpenGroupBaseline defines the permissions any company member receives in an "open" Work Group.
@@ -45,8 +47,10 @@ var Catalog = []PermissionDef{
 	{PermManageUsers, "manage_users", "Manage Members", "General", "Invite, add, or remove members in the group"},
 	{PermViewDocs, "view_docs", "View Docs & Sheets", "Docs & Office", "Read Notion-style pages and spreadsheets"},
 	{PermEditDocs, "edit_docs", "Edit Docs & Sheets", "Docs & Office", "Create, edit, and delete pages and spreadsheets"},
-	{PermViewTasks, "view_tasks", "View Tasks", "Tasks", "View Kanban boards, timelines, and deadlines"},
-	{PermManageTasks, "manage_tasks", "Manage Tasks", "Tasks", "Create, assign, update, and set task deadlines"},
+	{PermViewTasks, "view_tasks", "View Tasks & Deadlines", "Tasks & Jira", "View task tables, checklists, deadlines, and calendar"},
+	{PermManageTasks, "manage_tasks", "Manage Tasks & Deadlines", "Tasks & Jira", "Create, assign, update, and set task deadlines"},
+	{PermViewJira, "view_jira", "View Jira Board & Sprints", "Tasks & Jira", "Access Jira Kanban board, sprint planning, and issue backlog"},
+	{PermManageJira, "manage_jira", "Manage Jira Sprints & Sync", "Tasks & Jira", "Create/start sprints, update Jira issue fields, and run Jira Cloud / CSV sync"},
 	{PermViewAssets, "view_assets", "View & Download Uploads", "Uploads & Media", "View, stream, and download accessible files and media"},
 	{PermAttachFiles, "attach_files", "Upload Files & Link Media", "Uploads & Media", "Upload files, .zip archives, and manage own uploads"},
 	{PermEditAssets, "edit_assets", "Edit Uploads & Access Levels", "Uploads & Media", "Assign role/channel scopes to uploads, change approvals, delete & restore"},
@@ -83,7 +87,7 @@ func DefaultWorkGroupRoles() []RolePreset {
 		{
 			Name:        "Developer",
 			Color:       "#3b82f6",
-			Permissions: memberBase | PermEditAssets | PermGitRead | PermGitWrite,
+			Permissions: memberBase | PermEditAssets | PermGitRead | PermGitWrite | PermViewJira | PermManageJira,
 			Position:    70,
 		},
 		{

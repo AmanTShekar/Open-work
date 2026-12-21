@@ -22,6 +22,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "@/lib/api";
+import { CustomSelect } from "./CustomSelect";
 import type {
   ChannelDTO,
   CodeRemarkDTO,
@@ -474,7 +475,11 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
 
   async function handleGrantRepoAccess(e: React.FormEvent) {
     e.preventDefault();
-    if (!activeRepo || !grantUserId) return;
+    if (!activeRepo) return;
+    if (!grantUserId) {
+      setError("Select a team member before granting repo access.");
+      return;
+    }
     await api.setRepoUserAccess(groupId, activeRepo.id, grantUserId, grantPerm);
     setGrantUserId("");
     const r = await api.listRepoAccess(groupId, activeRepo.id);
@@ -522,17 +527,19 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
       {repos.length > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-[#0d0d11] p-3.5">
           <div className="flex items-center gap-3 flex-wrap">
-            <select
+            <CustomSelect
+              ariaLabel="Select repository"
+              size="sm"
+              searchable="auto"
               value={activeRepoId}
-              onChange={(e) => setActiveRepoId(e.target.value)}
-              className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2 text-[13px] font-semibold text-zinc-100"
-            >
-              {repos.map((r) => (
-                <option key={r.id} value={r.id}>
-                  [{r.is_private ? "Private" : "Open"}] {r.owner_name}/{r.name} ({r.my_permission})
-                </option>
-              ))}
-            </select>
+              onChange={setActiveRepoId}
+              options={repos.map((r) => ({
+                value: r.id,
+                label: `${r.owner_name}/${r.name}`,
+                badge: `${r.is_private ? "Private" : "Open"} · ${r.my_permission}`,
+              }))}
+              className="min-w-[230px]"
+            />
 
             {activeRepo && (
               <button
@@ -587,13 +594,27 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-3">
-                <div className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs">
-                  <GitBranch className="w-3.5 h-3.5 text-indigo-400" />
-                  <select value={branch} onChange={(e) => { setBranch(e.target.value); setTreePath(""); setOpenFile(null); setShowNewFile(false); }} className="bg-transparent focus:outline-none">
-                    {branches.map((b) => (
-                      <option key={b.name} value={b.name}>{b.name}{b.protected ? " (protected)" : ""}</option>
-                    ))}
-                  </select>
+                <div className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 pl-2.5 pr-1 py-0.5 text-xs">
+                  <GitBranch className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                  <CustomSelect
+                    ariaLabel="Active git branch"
+                    variant="ghost"
+                    size="xs"
+                    searchable="auto"
+                    value={branch}
+                    onChange={(val) => {
+                      setBranch(val);
+                      setTreePath("");
+                      setOpenFile(null);
+                      setShowNewFile(false);
+                    }}
+                    options={branches.map((b) => ({
+                      value: b.name,
+                      label: b.name,
+                      badge: b.protected ? "protected" : undefined,
+                    }))}
+                    minMenuWidth={180}
+                  />
                 </div>
                 <div className="flex items-center gap-1 text-xs font-mono text-zinc-400">
                   <button onClick={() => { setTreePath(""); setOpenFile(null); }} className="hover:text-white">{activeRepo.name}</button>
@@ -881,16 +902,18 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <label className="text-[11px] text-zinc-400">Head Branch</label>
-                  <select
+                  <CustomSelect
+                    ariaLabel="Head Branch"
+                    size="xs"
+                    searchable="auto"
                     value={branches.some((b) => b.name === prHead) ? prHead : "__custom__"}
-                    onChange={(e) => setPrHead(e.target.value === "__custom__" ? "" : e.target.value)}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-mono"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.name} value={b.name}>{b.name}</option>
-                    ))}
-                    <option value="__custom__">Custom branch...</option>
-                  </select>
+                    onChange={(val) => setPrHead(val === "__custom__" ? "" : val)}
+                    options={[
+                      ...branches.map((b) => ({ value: b.name, label: b.name })),
+                      { value: "__custom__", label: "Custom branch..." },
+                    ]}
+                    triggerClassName="font-mono"
+                  />
                   {!branches.some((b) => b.name === prHead) && (
                     <input
                       type="text"
@@ -904,16 +927,18 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
                 </div>
                 <div className="space-y-1">
                   <label className="text-[11px] text-zinc-400">Base Branch</label>
-                  <select
+                  <CustomSelect
+                    ariaLabel="Base Branch"
+                    size="xs"
+                    searchable="auto"
                     value={branches.some((b) => b.name === prBase) ? prBase : "__custom__"}
-                    onChange={(e) => setPrBase(e.target.value === "__custom__" ? "" : e.target.value)}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs font-mono"
-                  >
-                    {branches.map((b) => (
-                      <option key={b.name} value={b.name}>{b.name}</option>
-                    ))}
-                    <option value="__custom__">Custom branch...</option>
-                  </select>
+                    onChange={(val) => setPrBase(val === "__custom__" ? "" : val)}
+                    options={[
+                      ...branches.map((b) => ({ value: b.name, label: b.name })),
+                      { value: "__custom__", label: "Custom branch..." },
+                    ]}
+                    triggerClassName="font-mono"
+                  />
                   {!branches.some((b) => b.name === prBase) && (
                     <input
                       type="text"
@@ -973,13 +998,15 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
               <p className="text-sm font-medium text-zinc-100">Live Git Activity Channel</p>
               <p className="text-xs text-zinc-400">Every push, PR, merge, and access change posts live into this channel.</p>
             </div>
-            <select
+            <CustomSelect
               disabled={activeRepo.my_permission !== "maintain"}
+              ariaLabel="Live Git activity feed channel"
+              size="xs"
+              align="right"
               value={activeRepo.feed_channel_id || ""}
-              onChange={async (e) => {
+              onChange={async (val) => {
                 setError("");
                 try {
-                  const val = e.target.value;
                   await api.updateRepo(
                     groupId,
                     activeRepo.id,
@@ -990,29 +1017,51 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
                   setError(err instanceof Error ? err.message : "Failed to update feed channel");
                 }
               }}
-              className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs"
-            >
-              <option value="">None</option>
-              {channels.map((c) => (
-                <option key={c.id} value={c.id}>#{c.name}</option>
-              ))}
-            </select>
+              options={[
+                { value: "", label: "None" },
+                ...channels.map((c) => ({ value: c.id, label: `#${c.name}` })),
+              ]}
+              className="min-w-[165px]"
+            />
           </div>
 
           {activeRepo.my_permission === "maintain" && (
             <form onSubmit={handleGrantRepoAccess} className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
-              <select required value={grantUserId} onChange={(e) => setGrantUserId(e.target.value)} className="flex-1 min-w-[180px] rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs">
-                <option value="">Grant specific repo access to a user...</option>
-                {allUsers.map((u) => (
-                  <option key={u.id} value={u.id}>{u.display_name} (@{u.username})</option>
-                ))}
-              </select>
-              <select value={grantPerm} onChange={(e) => setGrantPerm(e.target.value as "read" | "write" | "maintain")} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-1.5 text-xs">
-                <option value="read">Read</option>
-                <option value="write">Write / Push</option>
-                <option value="maintain">Maintainer (Merge)</option>
-              </select>
-              <button type="submit" className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-xs font-medium text-white">Grant & Sync</button>
+              <CustomSelect
+                ariaLabel="Select user to grant repo access"
+                size="xs"
+                searchable="auto"
+                value={grantUserId}
+                onChange={setGrantUserId}
+                placeholder="Grant specific repo access to a user..."
+                options={[
+                  { value: "", label: "Grant specific repo access to a user..." },
+                  ...allUsers.map((u) => ({
+                    value: u.id,
+                    label: `${u.display_name} (@${u.username})`,
+                  })),
+                ]}
+                className="flex-1 min-w-[200px]"
+              />
+              <CustomSelect
+                ariaLabel="Repo access permission level"
+                size="xs"
+                value={grantPerm}
+                onChange={(val) => setGrantPerm(val as "read" | "write" | "maintain")}
+                options={[
+                  { value: "read", label: "Read" },
+                  { value: "write", label: "Write / Push" },
+                  { value: "maintain", label: "Maintainer (Merge)" },
+                ]}
+                className="min-w-[155px]"
+              />
+              <button
+                type="submit"
+                disabled={!grantUserId}
+                className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 px-3 py-1.5 text-xs font-medium text-white transition"
+              >
+                Grant &amp; Sync
+              </button>
             </form>
           )}
 
@@ -1085,16 +1134,26 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
             <input type="text" required value={repoName} onChange={(e) => setRepoName(e.target.value)} placeholder="repo-name (e.g. core-api)" className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs font-mono" />
             <input type="text" value={repoDesc} onChange={(e) => setRepoDesc(e.target.value)} placeholder="Description..." className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs" />
             <div className="grid grid-cols-2 gap-2">
-              <select value={repoPrivate ? "private" : "open"} onChange={(e) => setRepoPrivate(e.target.value === "private")} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs">
-                <option value="private">Private Repo</option>
-                <option value="open">Internal Open</option>
-              </select>
-              <select value={repoFeedChId} onChange={(e) => setRepoFeedChId(e.target.value)} className="rounded-lg border border-zinc-800 bg-zinc-950 px-3 py-2 text-xs">
-                <option value="">Auto-create #repo-git feed</option>
-                {channels.map((c) => (
-                  <option key={c.id} value={c.id}>Feed: #{c.name}</option>
-                ))}
-              </select>
+              <CustomSelect
+                ariaLabel="Repository visibility"
+                size="xs"
+                value={repoPrivate ? "private" : "open"}
+                onChange={(val) => setRepoPrivate(val === "private")}
+                options={[
+                  { value: "private", label: "Private Repo" },
+                  { value: "open", label: "Internal Open" },
+                ]}
+              />
+              <CustomSelect
+                ariaLabel="Git feed channel"
+                size="xs"
+                value={repoFeedChId}
+                onChange={setRepoFeedChId}
+                options={[
+                  { value: "", label: "Auto-create #repo-git feed" },
+                  ...channels.map((c) => ({ value: c.id, label: `Feed: #${c.name}` })),
+                ]}
+              />
             </div>
             <p className="text-[11px] text-zinc-400 flex items-center gap-1"><Lock className="w-3 h-3" /> All Work Group members with Git roles auto-sync immediately.</p>
             <div className="flex justify-end gap-2">
