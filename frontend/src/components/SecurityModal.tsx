@@ -345,7 +345,7 @@ export function SecurityModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-6xl h-[100dvh] sm:h-[min(90dvh,860px)] sm:rounded-2xl border border-zinc-800/90 bg-zinc-950 text-zinc-100 shadow-2xl overflow-hidden flex flex-col md:flex-row"
+        className="w-full max-w-6xl h-full sm:h-[min(90dvh,860px)] sm:rounded-2xl border border-zinc-800/90 bg-zinc-950 text-zinc-100 shadow-2xl overflow-hidden flex flex-col md:flex-row ow-safe-top ow-safe-bottom sm:pt-0 sm:pb-0"
       >
         {/* Discord-Style Left Navigation Rail */}
         <aside className="w-full md:w-64 lg:w-72 shrink-0 bg-zinc-900/75 border-b md:border-b-0 md:border-r border-zinc-800/80 p-3 sm:p-4 md:p-5 flex flex-col justify-between gap-3 md:gap-4">

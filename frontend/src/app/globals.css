@@ -26,6 +26,8 @@
     color: #f4f4f5;
     font-size: 16px;
     line-height: 1.5;
+    min-height: 100%;
+    margin: 0;
   }
 
   button:not(:disabled),
@@ -401,15 +403,23 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-.ow-safe-top {
+@utility ow-safe-top {
   padding-top: env(safe-area-inset-top, 0px);
 }
 
-.ow-safe-bottom {
+@utility ow-safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-.ow-safe-x {
+@utility ow-safe-bar-top {
+  padding-top: calc(0.5rem + env(safe-area-inset-top, 0px));
+}
+
+@utility ow-safe-bar-bottom {
+  padding-bottom: calc(0.375rem + env(safe-area-inset-bottom, 0px));
+}
+
+@utility ow-safe-x {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
 }

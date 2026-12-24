@@ -1494,7 +1494,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   };
 
   return (
-    <div className="h-[100dvh] flex bg-zinc-950 text-zinc-100 overflow-hidden relative">
+    <div className="fixed inset-0 flex bg-zinc-950 text-zinc-100 overflow-hidden ow-safe-x">
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-30 bg-black/60 md:hidden"
@@ -1505,7 +1505,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       <aside
         aria-label="OpenWork Workspace Sidebar"
         style={!collapsedSidebar ? ({ "--ow-sidebar-w": `${leftSidebarResize.width}px` } as React.CSSProperties) : undefined}
-        className={`fixed inset-y-0 left-0 z-40 shrink-0 border-r border-zinc-800/85 bg-[#0b0b0e] md:bg-[#0d0d11]/95 backdrop-blur-md flex flex-col md:static md:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 shrink-0 border-r border-zinc-800/85 bg-[#0b0b0e] md:bg-[#0d0d11]/95 backdrop-blur-md flex flex-col ow-safe-top ow-safe-bottom md:pt-0 md:pb-0 md:static md:translate-x-0 ${
           leftSidebarResize.isResizing ? "" : "transition-all duration-200"
         } ${
           collapsedSidebar ? "w-[280px] md:w-[76px]" : "w-[280px] md:w-[var(--ow-sidebar-w)]"
@@ -2526,6 +2526,94 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
 
       {/* Main Content Area + Persistent Discord Voice Bar */}
       <div className="flex-1 flex flex-col min-w-0 bg-zinc-950 overflow-hidden">
+        {/* Mobile PWA Top Header (pinned above alerts so notch safe-area applies cleanly) */}
+        <div className="md:hidden px-3 pb-2 ow-safe-bar-top border-b border-zinc-800/80 bg-[#0d0d11] flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-200 shrink-0"
+              aria-label="Open Workspace Menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 min-w-0">
+              <OpenWorkLogo size={22} />
+              <div className="min-w-0">
+                <p className="text-[13px] font-semibold text-white truncate leading-tight">
+                  {mobileTabTitle[tab] || activeGroup?.name || "OpenWork"}
+                </p>
+                {activeGroup && tab !== "admin" && tab !== "dm" && (
+                  <p className="text-[10px] text-zinc-400 truncate leading-tight">{activeGroup.name}</p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (!selectedChatChannelId && dms.length > 0) setSelectedChatChannelId(dms[0].id);
+                setTab("dm");
+              }}
+              aria-label="Direct Messages"
+              title="Direct Messages"
+              className={`relative p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl transition ${
+                tab === "dm" ? "bg-white text-zinc-950" : "hover:bg-zinc-800 text-zinc-300"
+              }`}
+            >
+              <MessageCircle className="w-4 h-4" />
+              {totalUnreadDMs > 0 && (
+                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-indigo-500 text-[9px] font-bold text-white flex items-center justify-center">
+                  {totalUnreadDMs > 9 ? "9+" : totalUnreadDMs}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowNotifications((v) => !v)}
+              aria-label="Notifications"
+              title="Notifications"
+              className="relative p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-300"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadCount > 0 && (
+                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-500 text-[9px] font-bold text-zinc-950 flex items-center justify-center">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
+            </button>
+            {user.is_org_owner && (
+              <button
+                type="button"
+                onClick={() => setTab("admin")}
+                aria-label="Owner Admin"
+                title="Owner Admin"
+                className={`p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl transition ${
+                  tab === "admin"
+                    ? "bg-amber-400 text-zinc-950"
+                    : "hover:bg-zinc-800 text-amber-300"
+                }`}
+              >
+                <ShieldAlert className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowPalette(true)}
+              className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-300"
+              aria-label="Search"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+            <AppInstallTrigger
+              variant="icon"
+              onOpenGuide={() => setShowInstallModal(true)}
+              className="border-0 bg-transparent min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800"
+            />
+          </div>
+        </div>
         {!isOnline && (
           <div
             role="status"
@@ -2660,94 +2748,6 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
             </div>
           </div>
         )}
-        {/* Mobile PWA Top Header */}
-        <div className="md:hidden px-3 py-2 ow-safe-top border-b border-zinc-800/80 bg-[#0d0d11] flex items-center justify-between gap-2 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-200 shrink-0"
-              aria-label="Open Workspace Menu"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-2 min-w-0">
-              <OpenWorkLogo size={22} />
-              <div className="min-w-0">
-                <p className="text-[13px] font-semibold text-white truncate leading-tight">
-                  {mobileTabTitle[tab] || activeGroup?.name || "OpenWork"}
-                </p>
-                {activeGroup && tab !== "admin" && tab !== "dm" && (
-                  <p className="text-[10px] text-zinc-400 truncate leading-tight">{activeGroup.name}</p>
-                )}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                if (!selectedChatChannelId && dms.length > 0) setSelectedChatChannelId(dms[0].id);
-                setTab("dm");
-              }}
-              aria-label="Direct Messages"
-              title="Direct Messages"
-              className={`relative p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl transition ${
-                tab === "dm" ? "bg-white text-zinc-950" : "hover:bg-zinc-800 text-zinc-300"
-              }`}
-            >
-              <MessageCircle className="w-4 h-4" />
-              {totalUnreadDMs > 0 && (
-                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-indigo-500 text-[9px] font-bold text-white flex items-center justify-center">
-                  {totalUnreadDMs > 9 ? "9+" : totalUnreadDMs}
-                </span>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowNotifications((v) => !v)}
-              aria-label="Notifications"
-              title="Notifications"
-              className="relative p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-300"
-            >
-              <Bell className="w-4 h-4" />
-              {unreadCount > 0 && (
-                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-500 text-[9px] font-bold text-zinc-950 flex items-center justify-center">
-                  {unreadCount > 9 ? "9+" : unreadCount}
-                </span>
-              )}
-            </button>
-            {user.is_org_owner && (
-              <button
-                type="button"
-                onClick={() => setTab("admin")}
-                aria-label="Owner Admin"
-                title="Owner Admin"
-                className={`p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl transition ${
-                  tab === "admin"
-                    ? "bg-amber-400 text-zinc-950"
-                    : "hover:bg-zinc-800 text-amber-300"
-                }`}
-              >
-                <ShieldAlert className="w-4 h-4" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setShowPalette(true)}
-              className="p-2 min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800 text-zinc-300"
-              aria-label="Search"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-            <AppInstallTrigger
-              variant="icon"
-              onOpenGuide={() => setShowInstallModal(true)}
-              className="border-0 bg-transparent min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl hover:bg-zinc-800"
-            />
-          </div>
-        </div>
         <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
         <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 flex flex-col">
         {previewRole && activeGroup && (
@@ -3135,7 +3135,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
         {/* Native Mobile App Bottom Navigation Bar */}
         <nav
           aria-label="Mobile Navigation"
-          className="md:hidden shrink-0 border-t border-zinc-800/90 bg-[#09090c] ow-safe-bottom px-1.5 pt-1 pb-1.5 grid grid-cols-5 gap-1"
+          className="md:hidden shrink-0 border-t border-zinc-800/90 bg-[#09090c] ow-safe-bar-bottom px-1.5 pt-1.5 grid grid-cols-5 gap-1"
         >
           <button
             type="button"
@@ -3649,7 +3649,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           <div
             role="dialog"
             aria-label="Active workspace members"
-            className={`fixed inset-x-3 bottom-3 max-h-[78dvh] h-[460px] z-[70] md:inset-x-auto md:bottom-4 md:w-[348px] md:h-[500px] md:max-h-[calc(100dvh-2rem)] rounded-2xl border border-zinc-700/80 bg-[#0d0d12]/98 backdrop-blur-xl shadow-2xl overflow-hidden flex flex-col ${
+            className={`fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom,0px))] max-h-[78dvh] h-[460px] z-[70] md:inset-x-auto md:bottom-4 md:w-[348px] md:h-[500px] md:max-h-[calc(100dvh-2rem)] rounded-2xl border border-zinc-700/80 bg-[#0d0d12]/98 backdrop-blur-xl shadow-2xl overflow-hidden flex flex-col ${
               collapsedSidebar ? "md:left-[88px]" : "md:left-[288px] lg:left-[304px]"
             }`}
           >

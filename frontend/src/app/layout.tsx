@@ -49,8 +49,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark">
-      <body className={`${geistSans.variable} ${geistMono.variable} antialiased bg-zinc-950 text-zinc-100 overscroll-y-contain`}>
+    <html lang="en" className="dark bg-[#09090b]">
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased bg-[#09090b] text-zinc-100 overscroll-y-contain`}>
         {children}
       </body>
     </html>

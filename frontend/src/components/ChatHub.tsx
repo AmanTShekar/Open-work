@@ -1781,7 +1781,7 @@ export function ChatHub({
   );
 
   return (
-    <div className="h-full flex overflow-hidden relative">
+    <div className="h-full flex-1 min-h-0 flex overflow-hidden relative">
       {/* Hidden Multi-File Input */}
       <input
         ref={fileInputRef}
@@ -1805,7 +1805,7 @@ export function ChatHub({
         className={`border-zinc-800/80 bg-[#0d0d11] flex flex-col overflow-y-auto ow-scroll-gutter fixed inset-y-0 left-0 z-40 w-[290px] max-w-[85vw] shadow-2xl md:shadow-none md:static md:translate-x-0 md:shrink-0 ${
           groupRailResize.isResizing ? "" : "transition-all duration-200"
         } ${
-          mobileRailOpen ? "translate-x-0 p-3.5 space-y-5 border-r" : "-translate-x-full md:translate-x-0"
+          mobileRailOpen ? "translate-x-0 px-3.5 pt-[calc(0.875rem+env(safe-area-inset-top,0px))] pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] space-y-5 border-r" : "-translate-x-full md:translate-x-0"
         } ${
           channelRailCollapsed
             ? "md:w-0 md:p-0 md:border-r-0 md:overflow-hidden md:opacity-0 md:pointer-events-none"
@@ -2580,7 +2580,7 @@ export function ChatHub({
 
         {activeChannel ? (
           <>
-            <div className="px-3.5 sm:px-6 py-3 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-2.5 bg-[#0b0b0e]">
+            <div className="px-3.5 sm:px-6 py-2.5 sm:py-3 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 bg-[#0b0b0e]">
               {(() => {
                 const isDM = activeChannel.kind === "dm";
                 const otherIds = isDM
@@ -3261,7 +3261,7 @@ export function ChatHub({
         <aside
           aria-label="Conversation details drawer"
           style={{ "--ow-drawer-w": `${chatDrawerResize.width}px` } as React.CSSProperties}
-          className="fixed inset-y-0 right-0 z-40 w-full max-w-sm shadow-2xl lg:max-w-none lg:shadow-none lg:static lg:w-[var(--ow-drawer-w)] border-l border-zinc-800/80 bg-[#0d0d11] flex flex-col shrink-0"
+          className="fixed inset-y-0 right-0 z-40 w-full max-w-sm shadow-2xl ow-safe-top ow-safe-bottom lg:pt-0 lg:pb-0 lg:max-w-none lg:shadow-none lg:static lg:w-[var(--ow-drawer-w)] border-l border-zinc-800/80 bg-[#0d0d11] flex flex-col shrink-0"
         >
           {sidePanel === "members" && (
             <ActiveMembersList
@@ -3514,7 +3514,7 @@ export function ChatHub({
 
         const outerBackdropClass =
           previewSizeMode === "fullscreen"
-            ? "fixed inset-0 z-50 flex bg-black"
+            ? "fixed inset-0 z-50 flex bg-black ow-safe-top ow-safe-bottom ow-safe-x"
             : "fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-sm p-3 sm:p-5";
         const modalCardClass =
           previewSizeMode === "fullscreen"

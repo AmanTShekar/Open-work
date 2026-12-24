@@ -1498,7 +1498,7 @@ export function TaskHub({
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-40 h-[100dvh] w-screen bg-[#09090b] flex overflow-hidden"
+          ? "fixed inset-0 z-40 bg-[#09090b] flex overflow-hidden ow-safe-top ow-safe-bottom ow-safe-x"
           : "flex-1 min-h-0 h-full w-full flex overflow-hidden"
       }
     >
@@ -2716,7 +2716,7 @@ export function TaskHub({
     {activeIssue && inspectorLayout === "side" && (
       <div
         style={{ "--ow-issue-w": `${issueInspector.width}px` } as React.CSSProperties}
-        className="fixed inset-0 z-40 lg:static lg:z-auto flex shrink-0 w-full lg:w-[var(--ow-issue-w)] h-full bg-[#0b0b10]"
+        className="fixed inset-0 z-40 lg:static lg:z-auto flex shrink-0 w-full lg:w-[var(--ow-issue-w)] h-full bg-[#0b0b10] ow-safe-top ow-safe-bottom lg:pt-0 lg:pb-0"
       >
         <SplitResizeHandle
           onPointerDown={issueInspector.startResize}

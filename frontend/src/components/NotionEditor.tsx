@@ -610,7 +610,7 @@ export function NotionEditor({
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-50 h-[100dvh] w-screen bg-[#09090b] flex flex-col overflow-hidden"
+          ? "fixed inset-0 z-50 bg-[#09090b] flex flex-col overflow-hidden ow-safe-top ow-safe-bottom ow-safe-x"
           : "flex-1 min-h-0 h-full w-full bg-[#09090b] flex flex-col overflow-hidden"
       }
     >

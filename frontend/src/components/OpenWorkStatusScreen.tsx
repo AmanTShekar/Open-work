@@ -104,8 +104,8 @@ export function OpenWorkStatusScreen({
     <div
       role={mode === "error" || mode === "offline" ? "alert" : "status"}
       className={`${
-        fullScreen ? "min-h-screen" : "h-full min-h-[420px]"
-      } w-full flex flex-col items-center justify-center bg-[#09090b] text-zinc-100 px-6 py-10 relative overflow-hidden`}
+        fullScreen ? "min-h-[100dvh] pt-[calc(2.5rem+env(safe-area-inset-top,0px))] pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] ow-safe-x" : "h-full min-h-[320px] py-8"
+      } w-full flex flex-col items-center justify-center bg-[#09090b] text-zinc-100 px-6 relative overflow-hidden`}
       style={{
         backgroundImage:
           "radial-gradient(ellipse at center, rgba(255,255,255,0.045) 0%, transparent 62%)",

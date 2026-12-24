@@ -355,7 +355,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   );
 
   return (
-    <div className="px-4 sm:px-5 pb-4 pt-2 border-t border-zinc-800/80 space-y-2 relative">
+    <div className="px-3 sm:px-5 pb-2.5 sm:pb-4 pt-2 border-t border-zinc-800/80 space-y-2 relative">
       {uploadingCount > 0 && (
         <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3 py-2 text-xs text-indigo-200 flex items-center justify-between gap-3">
           <span>

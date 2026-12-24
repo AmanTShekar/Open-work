@@ -504,7 +504,7 @@ export function GitHubPanel({ groupId, allUsers, canMaintain, lastWsEvent }: Git
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-40 h-[100dvh] w-screen bg-[#09090b] overflow-y-auto ow-scroll-gutter p-5 sm:p-7 space-y-6"
+          ? "fixed inset-0 z-40 bg-[#09090b] overflow-y-auto ow-scroll-gutter px-4 sm:p-7 pt-[calc(1.25rem+env(safe-area-inset-top,0px))] pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] ow-safe-x space-y-6"
           : "p-4 sm:p-6 space-y-6 w-full max-w-none"
       }
     >

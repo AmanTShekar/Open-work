@@ -2277,7 +2277,7 @@ export function VoiceRoomPanel({
       {viewMode === "fullscreen" && (
         <div
           ref={fullscreenContainerRef}
-          className="fixed inset-0 z-50 bg-zinc-950 flex flex-col text-zinc-100"
+          className="fixed inset-0 z-50 bg-zinc-950 flex flex-col text-zinc-100 ow-safe-top ow-safe-bottom ow-safe-x"
         >
           {/* Meeting Header */}
           <header className="px-5 py-3 border-b border-zinc-800/80 bg-zinc-900/70 flex items-center justify-between gap-3">

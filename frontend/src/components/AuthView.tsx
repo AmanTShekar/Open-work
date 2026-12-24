@@ -516,7 +516,7 @@ export function AuthView({ onAuthenticated, notice, initialInviteCode }: AuthVie
           bootstrap?.organization?.accent_color || orgAccent || "#6366f1"
         }1f, transparent 58%)`,
       }}
-      className="min-h-screen flex items-center justify-center bg-[#09090b] text-zinc-100 p-4 py-8"
+      className="min-h-[100dvh] flex items-center justify-center bg-[#09090b] text-zinc-100 px-4 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] ow-safe-x"
     >
       <div className={`w-full ${cardWidth} rounded-2xl border border-zinc-800/85 bg-zinc-950/95 p-6 sm:p-8 shadow-2xl shadow-black/75 transition-all`}>
         {/* Brand Header */}

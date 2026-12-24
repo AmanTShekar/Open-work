@@ -575,7 +575,7 @@ export function MediaHub({
     <div
       className={`${
         isFullscreen
-          ? "fixed inset-0 z-40 h-[100dvh] w-screen bg-[#09090b] overflow-y-auto ow-scroll-gutter p-4 sm:p-6 space-y-5"
+          ? "fixed inset-0 z-40 bg-[#09090b] overflow-y-auto ow-scroll-gutter px-4 sm:p-6 pt-[calc(1rem+env(safe-area-inset-top,0px))] pb-[calc(1rem+env(safe-area-inset-bottom,0px))] ow-safe-x space-y-5"
           : "p-4 sm:p-6 space-y-5 min-h-full w-full max-w-none"
       } transition ${dragActive ? "ring-2 ring-inset ring-indigo-500 bg-indigo-500/5" : ""}`}
       onDragOver={(e) => {
@@ -1236,7 +1236,7 @@ export function MediaHub({
 
       {/* Full-Screen Zoomable Lightbox + Video Streamer + Version Compare + Pin/Timestamp Reviewer */}
       {activeAsset && (
-        <div ref={reviewerRef} className="fixed inset-0 z-50 flex flex-col lg:flex-row bg-black/95 text-zinc-100">
+        <div ref={reviewerRef} className="fixed inset-0 z-50 flex flex-col lg:flex-row bg-black/95 text-zinc-100 ow-safe-top ow-safe-bottom ow-safe-x">
           <div className="flex-1 flex flex-col min-w-0 relative">
             <div className="px-4 py-3 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3 bg-zinc-950/95">
               <div className="flex items-center gap-2 min-w-0">
