@@ -1828,25 +1828,25 @@ export function ChatHub({
           </button>
         </div>
         {mode === "group" && (
-          <div className={railPrefs.compact ? "space-y-3" : "space-y-4"}>
+          <div className={railPrefs.compact ? "space-y-2.5" : "space-y-3"}>
             {/* Sleek Header + Customizable Group Rail Controls */}
             <div className="flex items-center justify-between px-2 pt-0.5">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Group Space
+              <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
+                Workspace
               </span>
               <button
                 type="button"
                 onClick={() => setShowRailCustomizer((v) => !v)}
                 aria-expanded={showRailCustomizer}
-                title="Customize sections & layout"
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
+                aria-label="Customize sidebar sections"
+                title="Customize sidebar sections"
+                className={`h-6 w-6 inline-flex items-center justify-center rounded-md transition ${
                   showRailCustomizer
-                    ? "bg-white text-zinc-950 font-semibold"
-                    : "text-zinc-400 hover:bg-zinc-800/80 hover:text-zinc-100"
+                    ? "bg-white text-zinc-950"
+                    : "text-zinc-500 hover:bg-zinc-800/80 hover:text-zinc-200"
                 }`}
               >
-                <SlidersHorizontal className="w-3 h-3" />
-                <span>Customize</span>
+                <SlidersHorizontal className="w-3.5 h-3.5" />
               </button>
             </div>
 
@@ -1924,19 +1924,20 @@ export function ChatHub({
 
             {/* Text Channels */}
             <div>
-              <div className="flex items-center justify-between px-2 mb-1.5">
+              <div className="flex items-center justify-between px-2 mb-1">
                 <button
                   type="button"
                   onClick={() => toggleRailSection("channels")}
                   aria-expanded={!railSections.channels}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
+                  className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-zinc-400 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5"
                 >
                   {railSections.channels ? (
-                    <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                    <ChevronRight className="w-3 h-3 text-zinc-500" />
                   ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                    <ChevronDown className="w-3 h-3 text-zinc-500" />
                   )}
-                  <span>Channels ({textChannels.length})</span>
+                  <span>Channels</span>
+                  <span className="font-mono text-[10px] text-zinc-500 tabular-nums">{textChannels.length}</span>
                 </button>
                 {canManageChannels && (
                   <button
@@ -2006,19 +2007,20 @@ export function ChatHub({
 
             {/* Clean Drop-In Voice & Video Rooms */}
             <div>
-              <div className="flex items-center justify-between px-2 mb-1.5">
+              <div className="flex items-center justify-between px-2 mb-1">
                 <button
                   type="button"
                   onClick={() => toggleRailSection("voice")}
                   aria-expanded={!railSections.voice}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
+                  className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-zinc-400 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5"
                 >
                   {railSections.voice ? (
-                    <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                    <ChevronRight className="w-3 h-3 text-zinc-500" />
                   ) : (
-                    <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                    <ChevronDown className="w-3 h-3 text-zinc-500" />
                   )}
-                  <span>Voice Rooms ({voiceChannels.length})</span>
+                  <span>Voice</span>
+                  <span className="font-mono text-[10px] text-zinc-500 tabular-nums">{voiceChannels.length}</span>
                 </button>
                 {canManageChannels && (
                   <button
@@ -2147,38 +2149,40 @@ export function ChatHub({
               <div className="pt-2.5 border-t border-zinc-800/80 space-y-3.5">
                 {canShowAnyTasks && railPrefs.showWorks && (
                   <div>
-                    <div className="flex items-center justify-between px-2 mb-1.5">
+                    <div className="flex items-center justify-between px-2 mb-1 pt-2.5 border-t border-zinc-800/60">
                       <button
                         type="button"
                         onClick={() => toggleRailSection("works")}
                         aria-expanded={!railSections.works}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
+                        className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-zinc-400 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5"
                       >
                         {railSections.works ? (
-                          <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                          <ChevronRight className="w-3 h-3 text-zinc-500" />
                         ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                          <ChevronDown className="w-3 h-3 text-zinc-500" />
                         )}
-                        <span>Active Works ({visibleTasks.filter((t) => t.status !== "done").length})</span>
+                        <span>Tasks</span>
+                        <span className="font-mono text-[10px] text-zinc-500 tabular-nums">
+                          {visibleTasks.filter((t) => t.status !== "done").length}
+                        </span>
                       </button>
                       {onOpenTasks && (
-                        <div className="inline-flex items-center gap-1 text-[11px]">
+                        <div className="inline-flex items-center gap-1 text-[10.5px] font-medium">
                           {canViewTasks && (
                             <button
                               type="button"
                               onClick={() => onOpenTasks("notion")}
-                              className="rounded-md px-1.5 py-0.5 text-emerald-300 hover:bg-emerald-500/10 transition"
+                              className="rounded px-1.5 py-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-emerald-300 transition"
                               title="Open Tasks & Deadlines"
                             >
-                              Tasks
+                              List
                             </button>
                           )}
-                          {canViewTasks && canViewJira && <span className="text-zinc-700">/</span>}
                           {canViewJira && (
                             <button
                               type="button"
                               onClick={() => onOpenTasks("jira")}
-                              className="rounded-md px-1.5 py-0.5 text-sky-300 hover:bg-sky-500/10 transition"
+                              className="rounded px-1.5 py-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-sky-300 transition"
                               title="Open Jira Board & Sprints"
                             >
                               Jira
@@ -2226,7 +2230,7 @@ export function ChatHub({
                             className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800/50 transition flex items-center gap-1.5"
                           >
                             <Plus className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>Assign task or set deadline</span>
+                            <span>New task</span>
                           </button>
                         )}
                       </div>
@@ -2236,19 +2240,20 @@ export function ChatHub({
 
                 {canViewDocs && railPrefs.showDocs && (
                   <div>
-                    <div className="flex items-center justify-between px-2 mb-1.5">
+                    <div className="flex items-center justify-between px-2 mb-1">
                       <button
                         type="button"
                         onClick={() => toggleRailSection("docs")}
                         aria-expanded={!railSections.docs}
-                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-300 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5 px-1"
+                        className="inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-zinc-400 hover:text-white transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/75 rounded-md py-0.5"
                       >
                         {railSections.docs ? (
-                          <ChevronRight className="w-3.5 h-3.5 text-zinc-400" />
+                          <ChevronRight className="w-3 h-3 text-zinc-500" />
                         ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-zinc-400" />
+                          <ChevronDown className="w-3 h-3 text-zinc-500" />
                         )}
-                        <span>Docs &amp; Sheets ({pages.length})</span>
+                        <span>Docs</span>
+                        <span className="font-mono text-[10px] text-zinc-500 tabular-nums">{pages.length}</span>
                       </button>
                       {canEditDocs && onCreatePage && (
                         <button
@@ -2309,12 +2314,12 @@ export function ChatHub({
                 )}
 
                 {(canViewTasks || canViewMedia || canViewGit) && railPrefs.showShortcuts && (
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  <div className="grid grid-cols-3 gap-1 pt-2 border-t border-zinc-800/60">
                     {onOpenTasks && canViewTasks && (
                       <button
                         type="button"
                         onClick={() => onOpenTasks("notion")}
-                        className="flex-1 min-w-[72px] h-8 inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 px-2 text-[11px] font-medium text-zinc-200 transition"
+                        className="h-8 inline-flex items-center justify-center gap-1 rounded-lg bg-zinc-900/50 hover:bg-zinc-800/80 px-1.5 text-[11px] font-medium text-zinc-300 hover:text-white transition"
                         title="Open Team Calendar & Deadlines"
                       >
                         <Calendar className="w-3 h-3 text-emerald-400 shrink-0" />
@@ -2325,7 +2330,7 @@ export function ChatHub({
                       <button
                         type="button"
                         onClick={() => onOpenMedia("")}
-                        className="flex-1 min-w-[72px] h-8 inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 px-2 text-[11px] font-medium text-zinc-200 transition"
+                        className="h-8 inline-flex items-center justify-center gap-1 rounded-lg bg-zinc-900/50 hover:bg-zinc-800/80 px-1.5 text-[11px] font-medium text-zinc-300 hover:text-white transition"
                         title="Open Media & Files"
                       >
                         <FolderOpen className="w-3 h-3 text-pink-400 shrink-0" />
@@ -2336,7 +2341,7 @@ export function ChatHub({
                       <button
                         type="button"
                         onClick={onOpenGit}
-                        className="flex-1 min-w-[72px] h-8 inline-flex items-center justify-center gap-1 rounded-xl border border-zinc-800/90 bg-zinc-900/70 hover:bg-zinc-800 px-2 text-[11px] font-medium text-zinc-200 transition"
+                        className="h-8 inline-flex items-center justify-center gap-1 rounded-lg bg-zinc-900/50 hover:bg-zinc-800/80 px-1.5 text-[11px] font-medium text-zinc-300 hover:text-white transition"
                         title="Open Git & Repos"
                       >
                         <GitBranch className="w-3 h-3 text-amber-400 shrink-0" />
@@ -2809,17 +2814,17 @@ export function ChatHub({
                 </div>
               )}
 
-              {/* Desktop / Tablet Full Channel Action Bar */}
-              <div className="hidden md:flex items-center gap-2 shrink-0">
+              {/* Desktop / Tablet Clean Channel Action Bar */}
+              <div className="hidden md:flex items-center gap-1 shrink-0">
                 {activeChannel.kind === "dm" && onPopOutDM && (
                   <button
                     type="button"
                     onClick={() => onPopOutDM(activeChannel)}
+                    aria-label="Pop out chat window"
                     title="Pop out as floating chat window"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-3 py-2 text-[13px] text-zinc-200 transition"
+                    className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-800/90 hover:text-emerald-300 transition"
                   >
-                    <PictureInPicture2 className="w-4 h-4 text-emerald-400" />
-                    <span className="hidden lg:inline">Pop Out</span>
+                    <PictureInPicture2 className="w-4 h-4" />
                   </button>
                 )}
 
@@ -2832,15 +2837,15 @@ export function ChatHub({
                     setSearchScope("all");
                     setTimeout(() => searchInputRef.current?.focus(), 40);
                   }}
-                  title="Search Chat Messages (Ctrl+F)"
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-medium transition ${
+                  aria-label="Search Chat Messages"
+                  title="Search Messages (Ctrl+F)"
+                  className={`h-8 w-8 inline-flex items-center justify-center rounded-lg transition ${
                     sidePanel === "search" && searchScope === "all"
-                      ? "border-white bg-white text-zinc-950"
-                      : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                      ? "bg-white text-zinc-950"
+                      : "text-zinc-400 hover:bg-zinc-800/90 hover:text-white"
                   }`}
                 >
                   <Search className="w-4 h-4" />
-                  <span className="hidden sm:inline">Search</span>
                 </button>
 
                 <button
@@ -2851,31 +2856,31 @@ export function ChatHub({
                     );
                     setSearchScope("files");
                   }}
-                  title="Browse & Search Shared Files"
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-medium transition ${
+                  aria-label="Shared Files"
+                  title="Shared Files"
+                  className={`h-8 w-8 inline-flex items-center justify-center rounded-lg transition ${
                     sidePanel === "search" && searchScope === "files"
-                      ? "border-white bg-white text-zinc-950"
-                      : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                      ? "bg-white text-zinc-950"
+                      : "text-zinc-400 hover:bg-zinc-800/90 hover:text-white"
                   }`}
                 >
                   <FolderOpen className="w-4 h-4" />
-                  <span className="hidden sm:inline">Files</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={togglePinsDrawer}
+                  aria-label="Pinned Items"
                   title="Pinned Messages, Tasks & Files"
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-medium transition ${
+                  className={`relative h-8 inline-flex items-center justify-center gap-1 rounded-lg px-2 transition ${
                     sidePanel === "pins"
-                      ? "border-amber-400/60 bg-amber-500/15 text-amber-200"
-                      : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                      ? "bg-amber-500/20 text-amber-200"
+                      : "text-zinc-400 hover:bg-zinc-800/90 hover:text-white"
                   }`}
                 >
                   <Pin className="w-4 h-4" />
-                  <span className="hidden sm:inline">Pins</span>
                   {pinnedMessages.length > 0 && (
-                    <span className="rounded-full bg-amber-500/20 px-1.5 text-[11px] font-semibold text-amber-300">
+                    <span className="font-mono text-[10.5px] font-semibold text-amber-300 tabular-nums">
                       {pinnedMessages.length}
                     </span>
                   )}
@@ -2884,23 +2889,21 @@ export function ChatHub({
                 <button
                   type="button"
                   onClick={() => setSidePanel((prev) => (prev === "members" ? "none" : "members"))}
-                  title="Show Active Members & Online Roster"
-                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-[13px] font-medium transition ${
+                  aria-label={`Members (${rosterSummary.totalActiveCount} online)`}
+                  title="Active Members & Online Roster"
+                  className={`h-8 inline-flex items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition ${
                     sidePanel === "members"
-                      ? "border-white bg-white text-zinc-950"
-                      : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                      ? "bg-white text-zinc-950"
+                      : "text-zinc-300 hover:bg-zinc-800/90 hover:text-white"
                   }`}
                 >
                   <Users className="w-4 h-4" />
-                  <span className="hidden sm:inline">Members</span>
                   <span
-                    className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                      sidePanel === "members"
-                        ? "bg-emerald-500/20 text-emerald-800"
-                        : "bg-emerald-500/15 text-emerald-300"
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      sidePanel === "members" ? "bg-emerald-600" : "bg-emerald-400"
                     }`}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  />
+                  <span className="font-mono text-[11px] tabular-nums">
                     {rosterSummary.totalActiveCount}
                   </span>
                 </button>
@@ -2916,10 +2919,11 @@ export function ChatHub({
                             : `${activeChannel.name} Call`,
                       })
                     }
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 px-3.5 py-2 text-[13px] font-semibold text-zinc-950 transition"
+                    title="Start Call / Screen Share"
+                    className="ml-1.5 h-8 inline-flex items-center gap-1.5 rounded-lg bg-white hover:bg-zinc-200 px-3 text-xs font-semibold text-zinc-950 transition"
                   >
-                    <PhoneCall className="w-4 h-4 text-emerald-600" />
-                    <span className="hidden md:inline">Start Call / Screen Share</span>
+                    <PhoneCall className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Call</span>
                   </button>
                 )}
               </div>
@@ -3112,29 +3116,36 @@ export function ChatHub({
                           </div>
                         )}
 
-                        {!isMine && showHeader && (
-                          <div className="flex flex-wrap items-center gap-1.5 mb-1">
-                            <button
-                              type="button"
-                              onClick={() => m.author_id && onInspectProfile?.(m.author_id)}
-                              className={`text-xs font-semibold hover:underline ${getSenderColorClass(m.author_id || m.author_username)}`}
-                            >
-                              {m.author_name}
-                            </button>
-                            {(authorMember || authorUser?.is_org_owner) && (
-                              <RoleBadge
-                                compact
-                                roleName={authorMember?.role_name}
-                                roleColor={authorMember?.role_color}
-                                rolePosition={authorMember?.role_position}
-                                isOrgOwner={authorUser?.is_org_owner}
-                              />
-                            )}
-                            <span className="text-[10px] font-mono text-zinc-400">
-                              {authorUser ? formatSpecialTag(authorUser) : `@${m.author_username}`}
-                            </span>
-                          </div>
-                        )}
+                        {!isMine && showHeader && (() => {
+                          const roleColor =
+                            authorMember?.role_color ||
+                            (authorUser?.is_org_owner ? "#f59e0b" : undefined);
+                          const roleTitle = authorMember?.role_name || (authorUser?.is_org_owner ? "Owner" : "");
+                          return (
+                            <div className="mb-0.5 flex items-center gap-1.5 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => m.author_id && onInspectProfile?.(m.author_id)}
+                                title={`${m.author_name}${roleTitle ? ` · ${roleTitle}` : ""}${authorUser ? ` · ${formatSpecialTag(authorUser)}` : ` · @${m.author_username}`}`}
+                                className="inline-flex items-center gap-1.5 min-w-0 max-w-full text-left group"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={`w-2 h-2 rounded-full shrink-0 ring-1 ring-white/15 ${roleColor ? "" : "bg-zinc-500"}`}
+                                  style={roleColor ? { backgroundColor: roleColor } : undefined}
+                                />
+                                <span
+                                  style={roleColor ? { color: roleColor } : undefined}
+                                  className={`text-xs font-semibold truncate group-hover:underline ${
+                                    roleColor ? "" : getSenderColorClass(m.author_id || m.author_username)
+                                  }`}
+                                >
+                                  {m.author_name}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        })()}
 
                         {editingMsgId === m.id ? (
                           <div className="flex gap-2 pt-1 min-w-[220px]">

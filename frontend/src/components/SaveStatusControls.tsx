@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Bell, Check, Clock, Keyboard, RotateCcw, Save, Settings, X } from "lucide-react";
 import {
   AUTO_SAVE_DELAY_OPTIONS,
@@ -77,25 +78,55 @@ export function TopSaveStatusPill({
   onOpenFullSettings?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ top: number; left: number } | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  const updateCoords = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const menuWidth = Math.min(288, window.innerWidth - 16);
+    let left = rect.right - menuWidth;
+    if (left < 8) left = rect.left;
+    if (left + menuWidth > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - menuWidth - 8);
+    }
+    const approxHeight = 290;
+    let top = rect.bottom + 8;
+    if (top + approxHeight > window.innerHeight - 8 && rect.top - approxHeight - 8 >= 8) {
+      top = rect.top - approxHeight - 8;
+    }
+    setCoords({ top, left });
+  }, []);
 
   useEffect(() => {
     if (!open) return;
+    updateCoords();
     function onPointerDown(e: MouseEvent) {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
+      const target = e.target as Node;
+      if (
+        triggerRef.current?.contains(target) ||
+        popoverRef.current?.contains(target)
+      ) {
+        return;
       }
+      setOpen(false);
     }
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") setOpen(false);
     }
     window.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", updateCoords);
+    window.addEventListener("scroll", updateCoords, true);
     return () => {
       window.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", updateCoords);
+      window.removeEventListener("scroll", updateCoords, true);
     };
-  }, [open]);
+  }, [open, updateCoords]);
 
   const indicator = resolveSaveIndicator({
     canEdit,
@@ -109,8 +140,9 @@ export function TopSaveStatusPill({
   });
 
   return (
-    <div ref={rootRef} className="relative inline-block">
+    <div className="relative inline-block">
       <button
+        ref={triggerRef}
         type="button"
         onClick={() => canEdit && setOpen((v) => !v)}
         disabled={!canEdit}
@@ -124,101 +156,107 @@ export function TopSaveStatusPill({
         {canEdit && <Settings className="w-3 h-3 opacity-70 shrink-0" />}
       </button>
 
-      {open && canEdit && (
-        <div className="absolute left-0 sm:right-0 sm:left-auto top-full mt-2 z-50 w-72 rounded-2xl border border-zinc-700 bg-[#101016] p-3.5 shadow-2xl space-y-3 text-xs">
-          <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
-            <span className="font-semibold text-white">Auto-Save &amp; Notifications</span>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              aria-label="Close auto-save menu"
-              className="p-1 text-zinc-400 hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="font-medium text-zinc-100">Auto-Save</p>
-              <p className="text-[11px] text-zinc-400">
-                {settings.enabled
-                  ? `Saves automatically ${settings.delaySeconds}s after edits`
-                  : "Manual save only (Save button / shortcut)"}
-              </p>
+      {open && canEdit && coords && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            style={{ top: coords.top, left: coords.left }}
+            className="fixed z-[200] w-72 max-w-[calc(100vw-16px)] rounded-2xl border border-zinc-700 bg-[#101016] p-3.5 shadow-2xl space-y-3 text-xs"
+          >
+            <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+              <span className="font-semibold text-white">Auto-Save &amp; Notifications</span>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                aria-label="Close auto-save menu"
+                className="p-1 text-zinc-400 hover:text-white"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.enabled}
-              onClick={() => onUpdateSettings({ enabled: !settings.enabled })}
-              className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
-                settings.enabled
-                  ? "bg-emerald-500 text-zinc-950"
-                  : "bg-zinc-800 text-zinc-300 border border-zinc-700"
-              }`}
-            >
-              {settings.enabled ? "ON" : "OFF"}
-            </button>
-          </div>
 
-          {settings.enabled && (
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-zinc-400">
-                Auto-Save Delay After Typing
-              </label>
-              <div className="grid grid-cols-3 gap-1.5">
-                {AUTO_SAVE_DELAY_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.seconds}
-                    type="button"
-                    onClick={() => onUpdateSettings({ delaySeconds: opt.seconds })}
-                    className={`rounded-lg border px-2 py-1 text-[11px] transition ${
-                      settings.delaySeconds === opt.seconds
-                        ? "border-white bg-white text-zinc-950 font-semibold"
-                        : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
-                    }`}
-                  >
-                    {opt.seconds}s
-                  </button>
-                ))}
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="font-medium text-zinc-100">Auto-Save</p>
+                <p className="text-[11px] text-zinc-400">
+                  {settings.enabled
+                    ? `Saves automatically ${settings.delaySeconds}s after edits`
+                    : "Manual save only (Save button / shortcut)"}
+                </p>
               </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.enabled}
+                onClick={() => onUpdateSettings({ enabled: !settings.enabled })}
+                className={`rounded-full px-3 py-1 text-[11px] font-semibold transition ${
+                  settings.enabled
+                    ? "bg-emerald-500 text-zinc-950"
+                    : "bg-zinc-800 text-zinc-300 border border-zinc-700"
+                }`}
+              >
+                {settings.enabled ? "ON" : "OFF"}
+              </button>
             </div>
-          )}
 
-          <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
-            <span className="text-[11.5px] text-zinc-200">Manual save toast</span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.showToastNotification}
-              onClick={() =>
-                onUpdateSettings({ showToastNotification: !settings.showToastNotification })
-              }
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                settings.showToastNotification
-                  ? "bg-sky-500/25 border border-sky-400/50 text-sky-200"
-                  : "bg-zinc-800 border border-zinc-700 text-zinc-400"
-              }`}
-            >
-              {settings.showToastNotification ? "ON" : "OFF"}
-            </button>
-          </div>
+            {settings.enabled && (
+              <div className="space-y-1.5">
+                <label className="block text-[11px] font-medium text-zinc-400">
+                  Auto-Save Delay After Typing
+                </label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {AUTO_SAVE_DELAY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.seconds}
+                      type="button"
+                      onClick={() => onUpdateSettings({ delaySeconds: opt.seconds })}
+                      className={`rounded-lg border px-2 py-1 text-[11px] transition ${
+                        settings.delaySeconds === opt.seconds
+                          ? "border-white bg-white text-zinc-950 font-semibold"
+                          : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-600"
+                      }`}
+                    >
+                      {opt.seconds}s
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-          {onOpenFullSettings && userId && (
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onOpenFullSettings();
-              }}
-              className="w-full rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 py-1.5 text-[11px] font-medium text-zinc-200 transition"
-            >
-              Open Full Editor Settings
-            </button>
-          )}
-        </div>
-      )}
+            <div className="flex items-center justify-between gap-2 pt-1 border-t border-zinc-800/80">
+              <span className="text-[11.5px] text-zinc-200">Manual save toast</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.showToastNotification}
+                onClick={() =>
+                  onUpdateSettings({ showToastNotification: !settings.showToastNotification })
+                }
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                  settings.showToastNotification
+                    ? "bg-sky-500/25 border border-sky-400/50 text-sky-200"
+                    : "bg-zinc-800 border border-zinc-700 text-zinc-400"
+                }`}
+              >
+                {settings.showToastNotification ? "ON" : "OFF"}
+              </button>
+            </div>
+
+            {onOpenFullSettings && userId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenFullSettings();
+                }}
+                className="w-full rounded-xl border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 py-1.5 text-[11px] font-medium text-zinc-200 transition"
+              >
+                Open Full Editor Settings
+              </button>
+            )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
