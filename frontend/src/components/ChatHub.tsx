@@ -464,6 +464,7 @@ export function ChatHub({
     edge: "left",
   });
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
+  const [showMobileHeaderMenu, setShowMobileHeaderMenu] = useState(false);
   const [railSections, setRailSections] = useState<{
     channels: boolean;
     voice: boolean;
@@ -666,6 +667,7 @@ export function ChatHub({
     wsEvents.subscribe(targetChId);
     setThreadParent(null);
     composerRef.current?.closePopovers();
+    setShowMobileHeaderMenu(false);
     setSidePanel((prev) => (prev === "thread" ? "none" : prev));
     const currentCh = [...channels, ...dms].find((c) => c.id === targetChId);
     if (currentCh) {
@@ -2580,7 +2582,7 @@ export function ChatHub({
 
         {activeChannel ? (
           <>
-            <div className="px-3.5 sm:px-6 py-2.5 sm:py-3 border-b border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 bg-[#0b0b0e]">
+            <div className="px-3 sm:px-6 py-2 sm:py-3 border-b border-zinc-800/80 flex items-center justify-between gap-2 bg-[#0b0b0e] relative">
               {(() => {
                 const isDM = activeChannel.kind === "dm";
                 const otherIds = isDM
@@ -2708,7 +2710,107 @@ export function ChatHub({
                 );
               })()}
 
-              <div className="flex items-center gap-2">
+              {/* Mobile-Only Compact Header Controls (separates phone from tablet/desktop chrome) */}
+              <div className="flex md:hidden items-center gap-1.5 shrink-0">
+                {canVoiceConnect && (
+                  <button
+                    type="button"
+                    aria-label="Start Voice or Video Call"
+                    onClick={() =>
+                      onJoinVoice({
+                        ...activeChannel,
+                        name:
+                          activeChannel.kind === "dm"
+                            ? dmLabel(activeChannel)
+                            : `${activeChannel.name} Call`,
+                      })
+                    }
+                    className="inline-flex items-center justify-center rounded-xl bg-white hover:bg-zinc-200 min-h-[38px] min-w-[38px] text-zinc-950 transition"
+                  >
+                    <PhoneCall className="w-4 h-4 text-emerald-600" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label="Channel tools, search, pins & members"
+                  aria-expanded={showMobileHeaderMenu}
+                  onClick={() => setShowMobileHeaderMenu((v) => !v)}
+                  className={`inline-flex items-center justify-center rounded-xl border min-h-[38px] min-w-[38px] transition ${
+                    showMobileHeaderMenu || sidePanel !== "none"
+                      ? "border-white bg-white text-zinc-950"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-200 active:bg-zinc-800"
+                  }`}
+                >
+                  <MoreVertical className="w-4 h-4" />
+                </button>
+              </div>
+
+              {showMobileHeaderMenu && (
+                <div className="md:hidden absolute right-3 top-[calc(100%+4px)] z-40 w-56 rounded-2xl border border-zinc-700/90 bg-zinc-900/98 p-1.5 shadow-2xl space-y-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileHeaderMenu(false);
+                      setSidePanel((prev) => (prev === "search" && searchScope === "all" ? "none" : "search"));
+                      setSearchScope("all");
+                      setTimeout(() => searchInputRef.current?.focus(), 50);
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-zinc-100 hover:bg-zinc-800"
+                  >
+                    <Search className="w-4 h-4 text-zinc-300" />
+                    <span>Search Messages</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileHeaderMenu(false);
+                      setSidePanel((prev) => (prev === "search" && searchScope === "files" ? "none" : "search"));
+                      setSearchScope("files");
+                    }}
+                    className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-zinc-100 hover:bg-zinc-800"
+                  >
+                    <FolderOpen className="w-4 h-4 text-sky-400" />
+                    <span>Shared Files</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileHeaderMenu(false);
+                      void togglePinsDrawer();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-zinc-100 hover:bg-zinc-800"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Pin className="w-4 h-4 text-amber-400" />
+                      <span>Pinned Items</span>
+                    </span>
+                    {pinnedMessages.length > 0 && (
+                      <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                        {pinnedMessages.length}
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMobileHeaderMenu(false);
+                      setSidePanel((prev) => (prev === "members" ? "none" : "members"));
+                    }}
+                    className="w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left text-zinc-100 hover:bg-zinc-800"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Users className="w-4 h-4 text-emerald-400" />
+                      <span>Members Roster</span>
+                    </span>
+                    <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      {rosterSummary.totalActiveCount} online
+                    </span>
+                  </button>
+                </div>
+              )}
+
+              {/* Desktop / Tablet Full Channel Action Bar */}
+              <div className="hidden md:flex items-center gap-2 shrink-0">
                 {activeChannel.kind === "dm" && onPopOutDM && (
                   <button
                     type="button"
@@ -2832,7 +2934,7 @@ export function ChatHub({
               </div>
             )}
 
-            <div ref={feedScrollRef} className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-1">
+            <div ref={feedScrollRef} className="flex-1 overflow-y-auto px-3 sm:px-6 py-3 sm:py-4 space-y-1">
               {hasMoreOlder && (
                 <div className="text-center pb-2">
                   <button onClick={loadOlderMessages} className="text-xs text-indigo-400 hover:underline">

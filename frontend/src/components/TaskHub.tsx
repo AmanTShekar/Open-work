@@ -32,13 +32,16 @@ import {
   Maximize2,
   MessageSquare,
   Minimize2,
+  MoreVertical,
   Paperclip,
   Play,
   Plus,
   RefreshCw,
   Rocket,
   Search,
+  SlidersHorizontal,
   Trash2,
+  UserCheck,
   X,
 } from "lucide-react";
 import { useResizableWidth } from "@/hooks/useResizableWidth";
@@ -89,6 +92,7 @@ interface TaskHubProps {
   mode?: "notion" | "jira";
   tasks: TaskDTO[];
   users: UserSummary[];
+  currentUserId?: string;
   canManage: boolean;
   focusIssueRequest?: { issueId: string; seq: number } | null;
   onTasksChanged: () => void;
@@ -117,6 +121,7 @@ export function TaskHub({
   mode = "notion",
   tasks: serverTasks,
   users,
+  currentUserId = "",
   canManage,
   focusIssueRequest = null,
   onTasksChanged,
@@ -152,7 +157,16 @@ export function TaskHub({
   const [notionView, setNotionView] = useState<"notion" | "deadlines">("notion");
   const [jiraView, setJiraView] = useState<"kanban" | "backlog" | "list">("kanban");
   const [notionStatusFilter, setNotionStatusFilter] = useState<"" | TaskStatus>("");
+  const [mobileStageFilter, setMobileStageFilter] = useState<"" | TaskStatus>("");
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [showMobileToolsMenu, setShowMobileToolsMenu] = useState(false);
   const view = mode === "jira" ? jiraView : notionView;
+
+  useEffect(() => {
+    setMobileStageFilter("");
+    setShowMobileFilters(false);
+    setShowMobileToolsMenu(false);
+  }, [groupId, mode]);
 
   function setView(next: "notion" | "deadlines" | "kanban" | "backlog" | "list") {
     if (next === "notion" || next === "deadlines") {
@@ -1059,6 +1073,7 @@ export function TaskHub({
             const colPoints = colTasks.reduce((sum, t) => sum + (t.story_points ?? 0), 0);
             const isDropHot = dragOverCol === col.key;
             const minimized = isColMinimized(col.key, colTasks.length);
+            const hiddenOnMobile = Boolean(mobileStageFilter && col.key !== mobileStageFilter);
 
             return (
               <section
@@ -1080,7 +1095,7 @@ export function TaskHub({
                   }
                   setDragTaskId(null);
                 }}
-                className={`rounded-2xl border transition ${
+                className={`${hiddenOnMobile ? "hidden md:block " : ""}rounded-2xl border transition ${
                   isDropHot
                     ? "border-white/60 bg-white/[0.06]"
                     : "border-zinc-800/85 bg-[#0d0d11]"
@@ -1177,6 +1192,7 @@ export function TaskHub({
           const colPoints = colTasks.reduce((sum, t) => sum + (t.story_points ?? 0), 0);
           const isDropHot = dragOverCol === col.key;
           const minimized = isColMinimized(col.key, colTasks.length);
+          const hiddenOnMobile = Boolean(mobileStageFilter && col.key !== mobileStageFilter);
 
           if (minimized) {
             return (
@@ -1203,7 +1219,9 @@ export function TaskHub({
                   isDropHot
                     ? "border-white/60 bg-white/[0.08]"
                     : "border-zinc-800/85 bg-[#0d0d11]/90 hover:border-zinc-700"
-                } md:w-12 md:flex-none md:min-h-[240px] flex md:flex-col items-center justify-between px-3 py-2 md:px-1.5 md:py-3 gap-2`}
+                } md:w-12 md:flex-none md:min-h-[240px] ${
+                  hiddenOnMobile ? "hidden md:flex md:flex-col" : "flex md:flex-col"
+                } items-center justify-between px-3 py-2 md:px-1.5 md:py-3 gap-2`}
               >
                 {/* Mobile Horizontal Minimized Strip */}
                 <div className="flex md:hidden items-center justify-between w-full gap-2">
@@ -1307,7 +1325,9 @@ export function TaskHub({
                 }
                 setDragTaskId(null);
               }}
-              className={`min-w-0 md:min-w-[240px] flex-1 snap-start rounded-2xl border p-3 flex flex-col gap-2.5 transition ${
+              className={`min-w-0 md:min-w-[240px] flex-1 snap-start rounded-2xl border p-3 ${
+                hiddenOnMobile ? "hidden md:flex flex-col" : "flex flex-col"
+              } gap-2.5 transition ${
                 isDropHot
                   ? "border-white/55 bg-white/[0.06]"
                   : "border-zinc-800/85 bg-[#0d0d11]"
@@ -1493,6 +1513,24 @@ export function TaskHub({
   const unassignedCount = (mode === "jira" ? tasks : notionTasks).filter(
     (t) => t.assignee_ids.length === 0
   ).length;
+  const myAssignedCount = useMemo(() => {
+    if (!currentUserId) return 0;
+    const pool = mode === "jira" ? tasks : notionTasks;
+    return pool.filter((t) => t.assignee_ids.includes(currentUserId)).length;
+  }, [currentUserId, mode, tasks, notionTasks]);
+
+  const activeMobileExtraFilterCount =
+    (mode === "jira"
+      ? (filters.issueType ? 1 : 0) +
+        (filters.epicId ? 1 : 0) +
+        (filters.sprintScope !== "all" ? 1 : 0)
+      : notionStatusFilter
+        ? 1
+        : 0) +
+    (filters.priority ? 1 : 0) +
+    (filters.assigneeId && filters.assigneeId !== currentUserId && filters.assigneeId !== "__unassigned__"
+      ? 1
+      : 0);
 
   return (
     <div
@@ -1503,7 +1541,7 @@ export function TaskHub({
       }
     >
     <div className="flex-1 min-w-0 overflow-y-auto ow-scroll-gutter">
-    <div className="p-4 sm:p-6 space-y-4 w-full max-w-none">
+    <div className="px-3 py-3 sm:p-6 space-y-3 sm:space-y-4 w-full max-w-none">
       {error && (
         <div role="alert" className="rounded-2xl border border-red-500/35 bg-red-500/12 px-4 py-3 text-[13px] text-red-200 flex items-center justify-between gap-3">
           <span>{error}</span>
@@ -1513,8 +1551,134 @@ export function TaskHub({
         </div>
       )}
 
-      {/* Header: strictly Tasks & Deadlines vs Jira Board & Sprints */}
-      <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-zinc-800/85">
+      {/* Mobile-Only Compact Tasks / Jira Header (separate from Laptop/PC/Tablet) */}
+      <div className="md:hidden relative flex items-center justify-between gap-2 pb-2.5 border-b border-zinc-800/80">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-lg font-bold tracking-tight text-white truncate">
+              {mode === "jira" ? "Jira Board" : "Tasks & Deadlines"}
+            </h1>
+            <span className="shrink-0 rounded-full border border-zinc-800 bg-zinc-900 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-zinc-300">
+              {activeSourceTasks.length}
+            </span>
+          </div>
+          {mode === "jira" && activeSprint && !boardShowAll && (
+            <p className="text-[11px] text-emerald-300 truncate">{activeSprint.name}</p>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {mode === "jira" && canManage && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreating((v) => {
+                  const next = !v;
+                  if (next) {
+                    setSprintId(view === "kanban" && activeSprint && !boardShowAll ? activeSprint.id : "");
+                  }
+                  return next;
+                });
+              }}
+              aria-expanded={creating}
+              className="min-h-[36px] inline-flex items-center gap-1 rounded-xl bg-white px-2.5 py-1.5 text-xs font-semibold text-zinc-950 active:bg-zinc-200 transition"
+            >
+              {creating ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+              <span>{creating ? "Close" : "New"}</span>
+            </button>
+          )}
+          {mode === "notion" && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((v) => !v)}
+              aria-pressed={isFullscreen}
+              aria-label={isFullscreen ? "Exit Fullscreen" : "Fullscreen Workspace"}
+              className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border transition ${
+                isFullscreen
+                  ? "border-indigo-400/60 bg-indigo-500/20 text-white"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200 active:bg-zinc-800"
+              }`}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+          )}
+          {mode === "jira" && (
+            <button
+              type="button"
+              aria-label="Jira tools & modes"
+              aria-expanded={showMobileToolsMenu}
+              onClick={() => setShowMobileToolsMenu((v) => !v)}
+              className={`min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-xl border transition ${
+                showMobileToolsMenu
+                  ? "border-white bg-white text-zinc-950"
+                  : "border-zinc-800 bg-zinc-900 text-zinc-200 active:bg-zinc-800"
+              }`}
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {showMobileToolsMenu && mode === "jira" && (
+          <div className="absolute right-0 top-[calc(100%+4px)] z-40 w-56 rounded-2xl border border-zinc-700/90 bg-zinc-900/98 p-1.5 shadow-2xl space-y-1 text-xs">
+            {onSwitchMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileToolsMenu(false);
+                  onSwitchMode("notion");
+                }}
+                className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-zinc-100 hover:bg-zinc-800"
+              >
+                <ListTodo className="w-4 h-4 text-emerald-400" />
+                <span>Tasks &amp; Deadlines</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowMobileToolsMenu(false);
+                setIsFullscreen((v) => !v);
+              }}
+              className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-zinc-100 hover:bg-zinc-800"
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4 text-indigo-300" /> : <Maximize2 className="w-4 h-4 text-indigo-300" />}
+              <span>{isFullscreen ? "Exit Fullscreen" : "Fullscreen Workspace"}</span>
+            </button>
+            {canManage && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileToolsMenu(false);
+                    setShowJiraSync(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-zinc-100 hover:bg-zinc-800"
+                >
+                  <RefreshCw className={`w-4 h-4 ${jiraConn?.connected ? "text-emerald-400" : "text-sky-400"}`} />
+                  <span>
+                    {jiraConn?.connected && jiraConn.project_key ? `Jira Sync (${jiraConn.project_key})` : "Jira Sync"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMobileToolsMenu(false);
+                    setShowCsvImport(true);
+                  }}
+                  className="w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-zinc-100 hover:bg-zinc-800"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-sky-400" />
+                  <span>Import Jira CSV</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Laptop / PC / Tablet Header: strictly Tasks & Deadlines vs Jira Board & Sprints */}
+      <header className="hidden md:flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-4 border-b border-zinc-800/85">
         <div className="space-y-1">
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
             {mode === "jira" ? "Jira Board & Sprints" : "Tasks & Deadlines"}
@@ -1615,8 +1779,240 @@ export function TaskHub({
         </div>
       </header>
 
-      {/* Unified View Switcher + Quick Access Filters */}
-      <div className="rounded-2xl border border-zinc-800/85 bg-[#0d0d11] p-3.5 space-y-3">
+      {/* Mobile-Only View Switcher, Assigned Focus Pills & Collapsible Filter Drawer */}
+      <div className="md:hidden space-y-2">
+        <div
+          role="tablist"
+          aria-label={mode === "jira" ? "Mobile Jira views" : "Mobile task views"}
+          className="grid grid-cols-2 rounded-xl border border-zinc-800 bg-[#0d0d11] p-1 text-xs gap-1"
+          style={mode === "jira" ? { gridTemplateColumns: "repeat(3, minmax(0, 1fr))" } : undefined}
+        >
+          {(mode === "jira"
+            ? ([
+                ["kanban", "Board", Kanban, boardIssues.length],
+                ["backlog", "Backlog", Layers, filteredIssues.filter((t) => !t.sprint_id).length],
+                ["list", "List", ListIcon, filteredIssues.length],
+              ] as const)
+            : ([
+                ["notion", "Tasks", ListTodo, filteredNotionTasks.length],
+                ["deadlines", "Deadlines", Calendar, dueCount],
+              ] as const)
+          ).map(([k, lbl, Icon, count]) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={view === k}
+              onClick={() => setView(k)}
+              className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1 font-medium transition ${
+                view === k ? "bg-white text-zinc-950 font-semibold shadow-sm" : "text-zinc-300 active:bg-zinc-800"
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{lbl}</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
+                  view === k ? "bg-zinc-200 text-zinc-900" : "bg-zinc-900 text-zinc-400"
+                }`}
+              >
+                {count}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {/* Dedicated Assigned-Task Focus Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto ow-no-scrollbar pb-0.5">
+          {currentUserId && (
+            <button
+              type="button"
+              onClick={() =>
+                setFilters((f) => ({
+                  ...f,
+                  assigneeId: f.assigneeId === currentUserId ? "" : currentUserId,
+                }))
+              }
+              aria-pressed={filters.assigneeId === currentUserId}
+              className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                filters.assigneeId === currentUserId
+                  ? "border-white bg-white text-zinc-950 font-semibold"
+                  : "border-zinc-800 bg-[#0d0d11] text-zinc-200 active:bg-zinc-800"
+              }`}
+            >
+              <UserCheck className="w-3.5 h-3.5" />
+              <span>Mine ({myAssignedCount})</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setFilters(DEFAULT_JIRA_FILTERS);
+              setNotionStatusFilter("");
+              setMobileStageFilter("");
+            }}
+            aria-pressed={!hasActiveFilter && !mobileStageFilter}
+            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+              !hasActiveFilter && !mobileStageFilter
+                ? "border-zinc-500 bg-zinc-800 text-white"
+                : "border-zinc-800 bg-[#0d0d11] text-zinc-300 active:bg-zinc-800"
+            }`}
+          >
+            All
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              setFilters((f) => ({
+                ...f,
+                assigneeId: f.assigneeId === "__unassigned__" ? "" : "__unassigned__",
+              }))
+            }
+            aria-pressed={filters.assigneeId === "__unassigned__"}
+            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+              filters.assigneeId === "__unassigned__"
+                ? "border-white bg-white text-zinc-950 font-semibold"
+                : "border-zinc-800 bg-[#0d0d11] text-zinc-300 active:bg-zinc-800"
+            }`}
+          >
+            Unassigned ({unassignedCount})
+          </button>
+          {overdueCount > 0 && mode === "notion" && (
+            <button
+              type="button"
+              onClick={() => setView("deadlines")}
+              className="shrink-0 rounded-full border border-red-500/40 bg-red-500/15 px-3 py-1.5 text-xs font-semibold text-red-200 active:bg-red-500/25 transition"
+            >
+              Overdue ({overdueCount})
+            </button>
+          )}
+        </div>
+
+        {/* Compact Mobile Search + Filter Drawer Trigger */}
+        <div className="flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
+            <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              aria-label={mode === "jira" ? "Search Jira issues" : "Search tasks"}
+              value={filters.query}
+              onChange={(e) => setFilters((f) => ({ ...f, query: e.target.value }))}
+              placeholder={mode === "jira" ? "Search key, title, #label..." : "Search tasks, notes, #tag..."}
+              className="w-full rounded-xl border border-zinc-800 bg-[#0d0d11] pl-8 pr-3 py-2 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowMobileFilters((v) => !v)}
+            aria-expanded={showMobileFilters}
+            className={`min-h-[36px] shrink-0 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition ${
+              showMobileFilters || activeMobileExtraFilterCount > 0
+                ? "border-white bg-white text-zinc-950 font-semibold"
+                : "border-zinc-800 bg-[#0d0d11] text-zinc-200 active:bg-zinc-800"
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>Filter</span>
+            {activeMobileExtraFilterCount > 0 && (
+              <span className="rounded-full bg-zinc-200 text-zinc-900 px-1.5 py-0.5 text-[10px] font-mono">
+                {activeMobileExtraFilterCount}
+              </span>
+            )}
+          </button>
+        </div>
+
+        {showMobileFilters && (
+          <div className="rounded-2xl border border-zinc-800/90 bg-[#0d0d11] p-3 space-y-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              {mode === "notion" && (
+                <CustomSelect
+                  ariaLabel="Filter by task status"
+                  size="sm"
+                  value={notionStatusFilter}
+                  onChange={(val) => setNotionStatusFilter(val as "" | TaskStatus)}
+                  options={[
+                    { value: "", label: "All Statuses" },
+                    ...COLUMNS.map((c) => ({ value: c.key, label: c.label })),
+                  ]}
+                />
+              )}
+              {mode === "jira" && (
+                <CustomSelect
+                  ariaLabel="Filter by issue type"
+                  size="sm"
+                  value={filters.issueType}
+                  onChange={(val) => setFilters((f) => ({ ...f, issueType: val as "" | IssueType }))}
+                  options={[
+                    { value: "", label: "All Types" },
+                    ...ISSUE_TYPE_META.map((it) => ({ value: it.type, label: it.label })),
+                  ]}
+                />
+              )}
+              <CustomSelect
+                ariaLabel="Filter by priority"
+                size="sm"
+                value={filters.priority}
+                onChange={(val) => setFilters((f) => ({ ...f, priority: val as "" | TaskPriority }))}
+                options={[
+                  { value: "", label: "All Priorities" },
+                  { value: "urgent", label: "Urgent", dotClass: "bg-red-400" },
+                  { value: "high", label: "High", dotClass: "bg-amber-400" },
+                  { value: "medium", label: "Medium", dotClass: "bg-sky-400" },
+                  { value: "low", label: "Low", dotClass: "bg-zinc-400" },
+                ]}
+              />
+              <CustomSelect
+                ariaLabel="Filter by assignee"
+                size="sm"
+                searchable="auto"
+                value={filters.assigneeId}
+                onChange={(val) => setFilters((f) => ({ ...f, assigneeId: val }))}
+                options={[
+                  { value: "", label: "All Assignees" },
+                  { value: "__unassigned__", label: "Unassigned" },
+                  ...users.map((u) => ({
+                    value: u.id,
+                    label: `@${u.username}`,
+                    description: u.display_name,
+                  })),
+                ]}
+              />
+              {mode === "jira" && epics.length > 0 && (
+                <CustomSelect
+                  ariaLabel="Filter by Epic"
+                  size="sm"
+                  searchable="auto"
+                  value={filters.epicId}
+                  onChange={(val) => setFilters((f) => ({ ...f, epicId: val }))}
+                  options={[
+                    { value: "", label: "All Epics" },
+                    ...epics.map((ep) => ({
+                      value: ep.id,
+                      label: ep.title,
+                      badge: ep.code,
+                    })),
+                  ]}
+                />
+              )}
+            </div>
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFilters(DEFAULT_JIRA_FILTERS);
+                  setNotionStatusFilter("");
+                  setShowMobileFilters(false);
+                }}
+                className="w-full rounded-xl border border-zinc-700 bg-zinc-900 py-1.5 text-xs font-medium text-zinc-200"
+              >
+                Reset All Filters
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Desktop / Tablet Unified View Switcher + Quick Access Filters */}
+      <div className="hidden md:block rounded-2xl border border-zinc-800/85 bg-[#0d0d11] p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div role="tablist" aria-label={mode === "jira" ? "Jira views" : "Task views"} className="inline-flex flex-wrap rounded-xl border border-zinc-800 bg-zinc-950 p-1 text-[13px] gap-1">
             {(mode === "jira"
@@ -2124,7 +2520,7 @@ export function TaskHub({
       {/* Active Sprint Banner & Progress + Board View */}
       {view === "kanban" && (
         <div className="space-y-3">
-          <div className="rounded-2xl border border-zinc-800/85 bg-[#0d0d11] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="rounded-2xl border border-zinc-800/85 bg-[#0d0d11] px-3 py-2.5 sm:px-4 sm:py-3 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <div className="space-y-1 min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-semibold text-white">
@@ -2144,8 +2540,8 @@ export function TaskHub({
               {activeSprint?.goal && !boardShowAll && (
                 <p className="text-xs text-zinc-400 truncate">Goal: {activeSprint.goal}</p>
               )}
-              <div className="flex items-center gap-3 pt-1">
-                <div className="w-48 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+              <div className="flex items-center gap-2.5 sm:gap-3 pt-1">
+                <div className="w-28 sm:w-48 h-1.5 rounded-full bg-zinc-800 overflow-hidden shrink-0">
                   <div
                     className="h-full bg-emerald-500 transition-all"
                     style={{
@@ -2192,6 +2588,51 @@ export function TaskHub({
               )}
             </div>
           </div>
+
+          {/* Mobile-Only Jira Stage Filter Strip */}
+          {!maximizedCol && (
+            <div className="md:hidden flex items-center gap-1.5 overflow-x-auto ow-no-scrollbar pb-0.5">
+              <button
+                type="button"
+                onClick={() => setMobileStageFilter("")}
+                aria-pressed={mobileStageFilter === ""}
+                className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                  mobileStageFilter === ""
+                    ? "border-white bg-white text-zinc-950 font-semibold"
+                    : "border-zinc-800 bg-[#0d0d11] text-zinc-300 active:bg-zinc-800"
+                }`}
+              >
+                All Stages ({boardIssues.length})
+              </button>
+              {COLUMNS.map((c) => {
+                const count = boardIssues.filter((t) => t.status === c.key).length;
+                const active = mobileStageFilter === c.key;
+                return (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onClick={() => {
+                      const next = active ? "" : c.key;
+                      setMobileStageFilter(next);
+                      if (next) {
+                        setColOverrides((prev) => ({ ...prev, [c.key]: true }));
+                      }
+                    }}
+                    aria-pressed={active}
+                    className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                      active
+                        ? "border-white bg-white text-zinc-950 font-semibold"
+                        : "border-zinc-800 bg-[#0d0d11] text-zinc-300 active:bg-zinc-800"
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${c.dotClass}`} />
+                    <span>{c.label}</span>
+                    <span className="font-mono text-[10px] opacity-80">{count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {swimlane === "none" ? (
             renderBoardColumns(boardIssues)

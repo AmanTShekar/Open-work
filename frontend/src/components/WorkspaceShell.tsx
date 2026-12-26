@@ -292,6 +292,71 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const [showInstallModal, setShowInstallModal] = useState(false);
   const [sharedDraftText, setSharedDraftText] = useState("");
   const [showSecurity, setShowSecurity] = useState(false);
+  const [mobileViewportHeight, setMobileViewportHeight] = useState<number | null>(null);
+  const [mobileKeyboardOpen, setMobileKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let blurTimer: number | null = null;
+    const updateViewport = () => {
+      if (window.innerWidth >= 768) {
+        setMobileViewportHeight(null);
+        setMobileKeyboardOpen(false);
+        return;
+      }
+      const vv = window.visualViewport;
+      if (!vv) {
+        setMobileViewportHeight(null);
+        return;
+      }
+      const kbOpen = vv.height < window.innerHeight * 0.78;
+      setMobileKeyboardOpen(kbOpen);
+      setMobileViewportHeight(kbOpen ? Math.round(vv.height) : null);
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      if (window.innerWidth >= 768) return;
+      const t = e.target as HTMLElement | null;
+      if (
+        t &&
+        (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable) &&
+        (t as HTMLInputElement).type !== "checkbox" &&
+        (t as HTMLInputElement).type !== "radio"
+      ) {
+        if (blurTimer !== null) window.clearTimeout(blurTimer);
+        setMobileKeyboardOpen(true);
+        window.setTimeout(updateViewport, 120);
+      }
+    };
+    const onFocusOut = () => {
+      if (window.innerWidth >= 768) return;
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      blurTimer = window.setTimeout(() => {
+        const ae = document.activeElement as HTMLElement | null;
+        const stillInput =
+          ae &&
+          (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.isContentEditable);
+        if (!stillInput) {
+          setMobileKeyboardOpen(false);
+          setMobileViewportHeight(null);
+        } else {
+          updateViewport();
+        }
+      }, 90);
+    };
+    updateViewport();
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", updateViewport);
+    window.addEventListener("resize", updateViewport);
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      if (blurTimer !== null) window.clearTimeout(blurTimer);
+      vv?.removeEventListener("resize", updateViewport);
+      window.removeEventListener("resize", updateViewport);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1494,7 +1559,10 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   };
 
   return (
-    <div className="fixed inset-0 flex bg-zinc-950 text-zinc-100 overflow-hidden ow-safe-x">
+    <div
+      style={mobileViewportHeight ? { height: `${mobileViewportHeight}px`, bottom: "auto" } : undefined}
+      className="fixed inset-0 flex bg-zinc-950 text-zinc-100 overflow-hidden ow-safe-x"
+    >
       {mobileMenuOpen && (
         <div
           className="fixed inset-0 z-30 bg-black/60 md:hidden"
@@ -2749,7 +2817,11 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           </div>
         )}
         <div className="flex-1 flex min-h-0 min-w-0 overflow-hidden">
-        <main className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 flex flex-col">
+        <main
+          className={`flex-1 overflow-x-hidden min-w-0 flex flex-col ${
+            tab === "chat" || tab === "dm" ? "overflow-hidden" : "overflow-y-auto"
+          }`}
+        >
         {previewRole && activeGroup && (
           <div
             role="status"
@@ -3017,6 +3089,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
             {((tab === "tasks" && canViewTasks) || (tab === "jira" && canViewJira)) && activeGroup && (
               <TaskHub
                 groupId={activeGroup.id}
+                currentUserId={user.id}
                 mode={tab === "jira" ? "jira" : "notion"}
                 tasks={tasks}
                 users={allUsers}
@@ -3132,7 +3205,8 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
         )}
         </div>
 
-        {/* Native Mobile App Bottom Navigation Bar */}
+        {/* Native Mobile App Bottom Navigation Bar (auto-hides while virtual keyboard is open) */}
+        {!mobileKeyboardOpen && (
         <nav
           aria-label="Mobile Navigation"
           className="md:hidden shrink-0 border-t border-zinc-800/90 bg-[#09090c] ow-safe-bar-bottom px-1.5 pt-1.5 grid grid-cols-5 gap-1"
@@ -3203,6 +3277,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
             <span>More</span>
           </button>
         </nav>
+        )}
 
         {showNotifications && (
           <div

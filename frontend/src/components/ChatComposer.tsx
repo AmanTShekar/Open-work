@@ -19,6 +19,7 @@ import {
   Music,
   Paperclip,
   Pin,
+  Plus,
   Search,
   Send,
   Shield,
@@ -173,6 +174,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
   const [uploadMinRolePos, setUploadMinRolePos] = useState<number>(40);
   const [uploadAllowedRoles, setUploadAllowedRoles] = useState<string[]>([]);
   const [showUploadScopeMenu, setShowUploadScopeMenu] = useState(false);
+  const [showMobileTools, setShowMobileTools] = useState(false);
 
   const effectiveUploadScope: AssetAccessScope =
     uploadScopeMode !== "auto"
@@ -199,6 +201,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
     closePopovers: () => {
       setShowSharePicker(false);
       setShowUploadScopeMenu(false);
+      setShowMobileTools(false);
     },
     focusInput: () => {
       draftInputRef.current?.focus();
@@ -722,14 +725,107 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
         </div>
       )}
 
+      {showMobileTools && (
+        <div className="md:hidden absolute left-3 right-3 bottom-16 z-30 rounded-2xl border border-zinc-700/90 bg-zinc-900/98 p-3 shadow-2xl space-y-2 text-xs">
+          <div className="flex items-center justify-between border-b border-zinc-800 pb-2">
+            <span className="font-semibold text-zinc-100">Message Actions</span>
+            <button
+              type="button"
+              onClick={() => setShowMobileTools(false)}
+              aria-label="Close message actions"
+              className="p-1 text-zinc-400 hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {canAttachFiles && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileTools(false);
+                  onTriggerFilePicker();
+                }}
+                className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-left font-medium text-zinc-100 active:bg-zinc-800"
+              >
+                <Upload className="w-4 h-4 text-sky-400 shrink-0" />
+                <span>Upload File</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setShowMobileTools(false);
+                openShareMenu();
+              }}
+              className="flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-left font-medium text-zinc-100 active:bg-zinc-800"
+            >
+              <Paperclip className="w-4 h-4 text-indigo-400 shrink-0" />
+              <span>Attach / Tag</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPinOnSend((v) => !v)}
+              className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left font-medium transition ${
+                pinOnSend
+                  ? "border-amber-500/60 bg-amber-500/15 text-amber-200"
+                  : "border-zinc-800 bg-zinc-950 text-zinc-200"
+              }`}
+            >
+              <Pin className="w-4 h-4 shrink-0" />
+              <span>{pinOnSend ? "Pinned: On" : "Pin Message"}</span>
+            </button>
+            {canAttachFiles && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMobileTools(false);
+                  setShowUploadScopeMenu(true);
+                }}
+                className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left font-medium transition ${
+                  uploadScopeMode !== "auto"
+                    ? "border-indigo-500/60 bg-indigo-500/15 text-indigo-200"
+                    : "border-zinc-800 bg-zinc-950 text-zinc-200"
+                }`}
+              >
+                <Shield className="w-4 h-4 shrink-0" />
+                <span>Upload Scope</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {canSendMessages ? (
         <form onSubmit={handleSubmit} className="flex items-center gap-1.5 sm:gap-2">
+          {/* Mobile Compact Single Trigger */}
+          <button
+            type="button"
+            onClick={() => {
+              setShowSharePicker(false);
+              setShowUploadScopeMenu(false);
+              setShowMobileTools((v) => !v);
+            }}
+            aria-label="Attachments, Upload & Message Options"
+            className={`md:hidden relative rounded-xl border min-h-[42px] min-w-[42px] inline-flex items-center justify-center transition shrink-0 ${
+              showMobileTools || pinOnSend || uploadScopeMode !== "auto"
+                ? "border-indigo-500/60 bg-indigo-500/20 text-indigo-100"
+                : "border-zinc-800 bg-zinc-900 text-zinc-200 active:bg-zinc-800"
+            }`}
+          >
+            <Plus className={`w-4 h-4 transition-transform ${showMobileTools ? "rotate-45" : ""}`} />
+            {(pinOnSend || uploadScopeMode !== "auto") && (
+              <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-400" />
+            )}
+          </button>
+
+          {/* Desktop / Tablet Full Inline Composer Controls */}
           <button
             type="button"
             onClick={openShareMenu}
             aria-label="Attach or Tag a Task, File, or Doc"
             title="Attach or Tag a Task, File, or Doc"
-            className={`rounded-xl border px-3 py-2.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+            className={`hidden md:inline-flex rounded-xl border px-3 py-2.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
               showSharePicker
                 ? "border-indigo-500 bg-indigo-500/20 text-indigo-200"
                 : "border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white"
@@ -739,7 +835,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
           </button>
 
           {canAttachFiles && (
-            <div className="inline-flex items-center rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden">
+            <div className="hidden md:inline-flex items-center rounded-xl border border-zinc-800 bg-zinc-900 overflow-hidden">
               <button
                 type="button"
                 onClick={onTriggerFilePicker}
@@ -783,7 +879,7 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
             onClick={() => setPinOnSend((v) => !v)}
             aria-label={pinOnSend ? "Will pin this message or file to channel" : "Pin message on send"}
             title={pinOnSend ? "Will pin this message/file to channel" : "Pin message on send"}
-            className={`rounded-xl border px-3 py-2.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+            className={`hidden md:inline-flex rounded-xl border px-3 py-2.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
               pinOnSend
                 ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
                 : "border-zinc-800 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white"
@@ -799,14 +895,14 @@ export const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(fu
             onChange={(e) => handleDraftChange(e.target.value)}
             onBlur={() => onTyping(false)}
             placeholder={`Message ${channelPlaceholderLabel} (@ user, # task/file)...`}
-            className="flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 sm:px-4 py-2.5 sm:py-3 text-[15px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none min-w-0"
+            className="flex-1 rounded-2xl md:rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 sm:px-4 min-h-[42px] py-2 sm:py-3 text-[15px] text-zinc-100 placeholder:text-zinc-500 focus:border-zinc-500 focus:outline-none min-w-0"
           />
 
           <button
             type="submit"
             aria-label="Send message"
             disabled={!draft.trim() && pendingAttachments.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-40 px-3 sm:px-4 py-2.5 sm:py-3 text-sm font-semibold text-zinc-950 transition shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 rounded-2xl md:rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-40 min-h-[42px] min-w-[42px] sm:px-4 py-2 sm:py-3 text-sm font-semibold text-zinc-950 transition shrink-0"
           >
             <Send className="w-4 h-4" />
           </button>

@@ -20,13 +20,19 @@
 }
 
 @layer base {
-  html,
+  html {
+    background-color: var(--ow-bg);
+    height: 100%;
+    height: -webkit-fill-available;
+  }
+
   body {
     background-color: var(--ow-bg);
     color: #f4f4f5;
     font-size: 16px;
     line-height: 1.5;
     min-height: 100%;
+    min-height: -webkit-fill-available;
     margin: 0;
   }
 
