@@ -61,6 +61,12 @@ import { OpenWorkInlineLoader } from "./OpenWorkStatusScreen";
 import { CustomSelect } from "./CustomSelect";
 import { normalizePageIconKey, PAGE_ICON_OPTIONS, PageIcon } from "./PageIcon";
 import {
+  ActiveEditingHighlightBanner,
+  PagePresenceBar,
+  pickCollaboratorColor,
+  type PageEditorPresence,
+} from "./PagePresenceBar";
+import {
   ManualSaveButton,
   SaveNotificationToast,
   TopSaveStatusPill,
@@ -85,6 +91,12 @@ interface NotionEditorProps {
   onOpenEditorSettings?: () => void;
   onTasksChanged?: () => void;
   onOpenTask?: (taskId: string) => void;
+  presenceEditors?: PageEditorPresence[];
+  onPresenceUpdate?: (
+    action: "page_join" | "page_update" | "page_leave",
+    pageId: string,
+    opts?: { editing?: boolean; section?: string }
+  ) => void;
 }
 
 export function NotionEditor({
@@ -104,7 +116,40 @@ export function NotionEditor({
   onOpenEditorSettings,
   onTasksChanged,
   onOpenTask,
+  presenceEditors = [],
+  onPresenceUpdate,
 }: NotionEditorProps) {
+  const presenceThrottleRef = useRef<number>(0);
+  const presenceIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!onPresenceUpdate) return;
+    const pid = page.id;
+    onPresenceUpdate("page_join", pid, { editing: false });
+    return () => {
+      if (presenceIdleTimerRef.current) clearTimeout(presenceIdleTimerRef.current);
+      onPresenceUpdate("page_leave", pid);
+    };
+  }, [page.id, onPresenceUpdate]);
+
+  const signalDocEditing = useCallback(
+    (sectionLabel?: string) => {
+      if (!onPresenceUpdate || !canEdit) return;
+      const now = Date.now();
+      if (now - presenceThrottleRef.current > 400) {
+        presenceThrottleRef.current = now;
+        onPresenceUpdate("page_update", page.id, {
+          editing: true,
+          section: sectionLabel,
+        });
+      }
+      if (presenceIdleTimerRef.current) clearTimeout(presenceIdleTimerRef.current);
+      presenceIdleTimerRef.current = setTimeout(() => {
+        onPresenceUpdate("page_update", page.id, { editing: false });
+      }, 2600);
+    },
+    [onPresenceUpdate, canEdit, page.id]
+  );
   const { settings: autoSaveSettings, updateSettings: updateAutoSaveSettings } = useAutoSavePreferences(userId);
   const [title, setTitle] = useState(page.title);
   const [icon, setIcon] = useState(() => normalizePageIconKey(page.icon, page.doc_type));
@@ -224,6 +269,10 @@ export function NotionEditor({
     onUpdate: ({ editor: ed }) => {
       updateDocStats(ed);
       syncDocDirty(titleRef.current, iconRef.current, ed.getJSON() as Record<string, unknown>);
+      const { $from } = ed.state.selection;
+      const nodeText = ($from.parent?.textContent || "").trim().slice(0, 32);
+      const sec = $from.parent?.type?.name === "heading" ? `Heading: ${nodeText}` : nodeText;
+      signalDocEditing(sec || undefined);
     },
     editorProps: {
       attributes: {
@@ -583,15 +632,16 @@ export function NotionEditor({
     onUpdated(res.page);
   }
 
-  async function handleSwitchToSheet() {
+  async function handleSwitchToSheet(iconOverride?: string) {
     if (!canEdit || !editor || saving) return;
     setSaving(true);
     setError("");
     try {
       const sheetPayload = convertTipTapDocToFortuneSheets(editor.getJSON() as Record<string, unknown>);
+      const chosenIcon = iconOverride ?? (icon === "doc" ? "sheet" : icon);
       const res = await api.updatePage(groupId, page.id, {
         title: title.trim() || page.title || "Untitled Sheet",
-        icon: icon === "doc" ? "sheet" : icon,
+        icon: chosenIcon,
         doc_type: "sheet",
         content_json: sheetPayload,
       });
@@ -629,6 +679,10 @@ export function NotionEditor({
                   onChange={(nextIcon) => {
                     iconRef.current = nextIcon;
                     setIcon(nextIcon);
+                    if (nextIcon === "sheet" && page.doc_type !== "sheet") {
+                      void handleSwitchToSheet("sheet");
+                      return;
+                    }
                     syncDocDirty(titleRef.current, nextIcon);
                   }}
                   options={PAGE_ICON_OPTIONS.map((opt) => ({
@@ -649,6 +703,7 @@ export function NotionEditor({
                 titleRef.current = nextTitle;
                 setTitle(nextTitle);
                 syncDocDirty(nextTitle, iconRef.current);
+                signalDocEditing("Title");
               }}
               placeholder="Untitled Document..."
               className="flex-1 min-w-0 text-lg sm:text-xl font-bold tracking-tight bg-transparent text-white placeholder:text-zinc-500 focus:outline-none truncate"
@@ -670,6 +725,7 @@ export function NotionEditor({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <PagePresenceBar editors={presenceEditors} currentUserId={userId} />
             <div className="xl:hidden">
               <TopSaveStatusPill
                 userId={userId}
@@ -1193,10 +1249,19 @@ export function NotionEditor({
             }}
             className={
               widthMode === "page"
-                ? "flex-1 rounded-2xl border border-zinc-800/80 bg-[#0d0d12] px-6 sm:px-10 py-6 shadow-2xl shadow-black/40 cursor-text"
-                : "flex-1 rounded-xl border border-zinc-800/45 bg-[#0b0b0f] px-5 sm:px-8 py-5 cursor-text"
+                ? "flex-1 rounded-2xl border border-zinc-800/80 bg-[#0d0d12] px-6 sm:px-10 py-6 shadow-2xl shadow-black/40 cursor-text transition-shadow"
+                : "flex-1 rounded-xl border border-zinc-800/45 bg-[#0b0b0f] px-5 sm:px-8 py-5 cursor-text transition-shadow"
             }
+            style={(() => {
+              const otherEditing = presenceEditors.find(
+                (ed) => ed.editing && ed.user_id !== userId
+              );
+              if (!otherEditing) return undefined;
+              const c = otherEditing.color || pickCollaboratorColor(otherEditing.user_id);
+              return { borderColor: `${c}80`, boxShadow: `0 0 0 1px ${c}44, 0 0 24px -8px ${c}55` };
+            })()}
           >
+            <ActiveEditingHighlightBanner editors={presenceEditors} currentUserId={userId} />
             <EditorContent editor={editor} />
           </div>
         </div>

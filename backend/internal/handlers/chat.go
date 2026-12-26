@@ -1397,11 +1397,57 @@ func (e *Env) HandleWebSocket(c *websocket.Conn) {
 		}
 		_ = c.SetReadDeadline(time.Now().Add(pongWait))
 		var cmd struct {
-			Action    string `json:"action"` // "subscribe", "unsubscribe", "typing", "stop_typing"
+			Action    string `json:"action"` // "subscribe", "unsubscribe", "typing", "stop_typing", "page_join", "page_update", "page_leave"
 			ChannelID string `json:"channel_id"`
+			PageID    string `json:"page_id"`
 			Typing    *bool  `json:"typing"`
+			Editing   *bool  `json:"editing"`
+			Section   string `json:"section"`
+			Color     string `json:"color"`
 		}
-		if json.Unmarshal(raw, &cmd) != nil || cmd.ChannelID == "" {
+		if json.Unmarshal(raw, &cmd) != nil {
+			continue
+		}
+		if cmd.Action == "page_join" || cmd.Action == "page_update" || cmd.Action == "page_leave" {
+			if cmd.PageID == "" {
+				continue
+			}
+			displayName := strings.TrimSpace(dname)
+			if displayName == "" {
+				displayName = uname
+			}
+			section := strings.TrimSpace(cmd.Section)
+			if len(section) > 64 {
+				section = section[:64]
+			}
+			color := strings.TrimSpace(cmd.Color)
+			if len(color) > 24 {
+				color = ""
+			}
+			if cmd.Action == "page_leave" {
+				e.Hub.LeavePage(client, cmd.PageID)
+				continue
+			}
+			if !e.resolvePageViewAccess(context.Background(), cmd.PageID, uid, isOwner) {
+				continue
+			}
+			isEditing := cmd.Editing != nil && *cmd.Editing
+			ed := ws.PageEditor{
+				UserID:      uid,
+				Username:    uname,
+				DisplayName: displayName,
+				Color:       color,
+				Editing:     isEditing,
+				Section:     section,
+			}
+			if cmd.Action == "page_join" {
+				e.Hub.JoinPage(client, cmd.PageID, ed)
+			} else {
+				e.Hub.UpdatePageState(client, cmd.PageID, ed)
+			}
+			continue
+		}
+		if cmd.ChannelID == "" {
 			continue
 		}
 		switch cmd.Action {

@@ -44,6 +44,7 @@ import { getSearchKindMeta, parseSnippetHighlights } from "@/lib/searchUtils";
 import { usePresenceAutomation } from "@/hooks/usePresenceAutomation";
 import { useResizableWidth } from "@/hooks/useResizableWidth";
 import { SplitResizeHandle } from "./SplitResizeHandle";
+import { pickCollaboratorColor, type PageEditorPresence } from "./PagePresenceBar";
 import { buildGroupedMemberRoster } from "@/lib/presenceMembers";
 import {
   formatStatusSourceLabel,
@@ -265,6 +266,8 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const [lastWsEvent, setLastWsEvent] = useState<{ type: string; channel_id?: string; payload?: unknown; seq: number } | null>(null);
   const lastHandledWsSeqRef = useRef<number>(0);
   const [dmTypingUsers, setDmTypingUsers] = useState<Record<string, number>>({});
+  const [pagePresence, setPagePresence] = useState<Record<string, PageEditorPresence[]>>({});
+  const activePresencePageRef = useRef<string>("");
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [popupDmChannelId, setPopupDmChannelId] = useState<string>("");
   const [popupDmMinimized, setPopupDmMinimized] = useState<boolean>(false);
@@ -850,6 +853,11 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
           })
         );
       }
+    } else if (lastWsEvent.type === "page.presence" && lastWsEvent.payload) {
+      const p = lastWsEvent.payload as { page_id?: string; editors?: PageEditorPresence[] };
+      if (p.page_id && Array.isArray(p.editors)) {
+        setPagePresence((prev) => ({ ...prev, [p.page_id!]: p.editors! }));
+      }
     } else if (lastWsEvent.type === "dm.typing" && lastWsEvent.payload) {
       const p = lastWsEvent.payload as { channel_id: string; user_id: string; is_typing?: boolean };
       if (p.channel_id && p.user_id && p.user_id !== user.id) {
@@ -955,6 +963,16 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
         subscribedChannelsRef.current.forEach((chId) => {
           ws.send(JSON.stringify({ action: "subscribe", channel_id: chId }));
         });
+        if (activePresencePageRef.current) {
+          ws.send(
+            JSON.stringify({
+              action: "page_join",
+              page_id: activePresencePageRef.current,
+              editing: false,
+              color: pickCollaboratorColor(user.id),
+            })
+          );
+        }
       };
       ws.onmessage = (ev) => {
         try {
@@ -982,6 +1000,32 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       wsRef.current?.close();
     };
   }, [user.id]);
+
+  const sendPagePresenceWS = useCallback(
+    (
+      action: "page_join" | "page_update" | "page_leave",
+      pageId: string,
+      opts?: { editing?: boolean; section?: string }
+    ) => {
+      if (!pageId) return;
+      if (action === "page_join") activePresencePageRef.current = pageId;
+      else if (action === "page_leave" && activePresencePageRef.current === pageId) {
+        activePresencePageRef.current = "";
+      }
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(
+          JSON.stringify({
+            action,
+            page_id: pageId,
+            editing: Boolean(opts?.editing),
+            section: opts?.section || "",
+            color: pickCollaboratorColor(user.id),
+          })
+        );
+      }
+    },
+    [user.id]
+  );
 
   const subscribeChannelWS = useCallback((channelId: string) => {
     if (!channelId) return;
@@ -2986,6 +3030,8 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     roles={groupRoles}
                     canEdit={canEditDocs && activePage.can_edit !== false}
                     canConfigureAccess={Boolean((activePage.is_author || canAdminGroup || effectiveIsOwner) && !previewRole)}
+                    presenceEditors={pagePresence[activePage.id] || []}
+                    onPresenceUpdate={sendPagePresenceWS}
                     onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "sheet", "blank-sheet") : undefined}
                     onOpenEditorSettings={() => {
                       setSecurityModalTab("editor");
@@ -3015,6 +3061,8 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     roles={groupRoles}
                     canEdit={canEditDocs && activePage.can_edit !== false}
                     canConfigureAccess={Boolean((activePage.is_author || canAdminGroup || effectiveIsOwner) && !previewRole)}
+                    presenceEditors={pagePresence[activePage.id] || []}
+                    onPresenceUpdate={sendPagePresenceWS}
                     users={allUsers}
                     pageTasks={tasks.filter((t) => (isNotionTaskItem(t) ? canViewTasks : canViewJira))}
                     canManageTasks={canManageTasks}

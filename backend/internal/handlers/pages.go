@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -336,6 +337,41 @@ func (e *Env) GetPage(c *fiber.Ctx) error {
 	}
 	finalizePagePermissions(&p, access, uid, isOwner)
 	return c.JSON(fiber.Map{"page": p})
+}
+
+// resolvePageViewAccess verifies whether a user may view a page (used by real-time WebSocket presence).
+func (e *Env) resolvePageViewAccess(ctx context.Context, pageID, uid string, isOwner bool) bool {
+	var groupID string
+	var createdBy *string
+	var accessScope, editScope string
+	var minRolePos, editMinRolePos int
+	var allowedRaw, editRolesRaw []byte
+	err := e.Pool.QueryRow(ctx, `
+		SELECT work_group_id::text, created_by::text, access_scope, min_role_position, allowed_role_ids,
+		       edit_scope, edit_min_role_position, edit_role_ids
+		FROM pages
+		WHERE id = $1 AND deleted_at IS NULL
+	`, pageID).Scan(
+		&groupID, &createdBy, &accessScope, &minRolePos, &allowedRaw,
+		&editScope, &editMinRolePos, &editRolesRaw,
+	)
+	if err != nil {
+		return false
+	}
+	access, err := rbac.ResolveGroupAccess(ctx, e.Pool, groupID, uid, isOwner)
+	if err != nil || !rbac.Has(access.Permissions, rbac.PermViewDocs, isOwner) {
+		return false
+	}
+	meta := pageAuthMeta{
+		CreatedBy:           createdBy,
+		AccessScope:         accessScope,
+		MinRolePosition:     minRolePos,
+		AllowedRoleIDs:      parseRoleUUIDSlice(allowedRaw),
+		EditScope:           editScope,
+		EditMinRolePosition: editMinRolePos,
+		EditRoleIDs:         parseRoleUUIDSlice(editRolesRaw),
+	}
+	return canViewPage(access, uid, isOwner, meta)
 }
 
 // CreatePage creates a new Notion-style doc or spreadsheet with explicit placement, visibility, and edit rights.

@@ -14,6 +14,12 @@ import type { PageDTO, RoleDTO } from "@/lib/types";
 import { PageAccessStatusStrip } from "./PageAccessEditor";
 import { normalizePageIconKey, PageIcon } from "./PageIcon";
 import {
+  ActiveEditingHighlightBanner,
+  PagePresenceBar,
+  pickCollaboratorColor,
+  type PageEditorPresence,
+} from "./PagePresenceBar";
+import {
   ManualSaveButton,
   SaveNotificationToast,
   TopSaveStatusPill,
@@ -38,6 +44,12 @@ interface SpreadsheetEditorProps {
   onTrashed: (pageId: string) => void;
   onOpenCreate?: () => void;
   onOpenEditorSettings?: () => void;
+  presenceEditors?: PageEditorPresence[];
+  onPresenceUpdate?: (
+    action: "page_join" | "page_update" | "page_leave",
+    pageId: string,
+    opts?: { editing?: boolean; section?: string }
+  ) => void;
 }
 
 interface FortuneCell {
@@ -136,7 +148,40 @@ export function SpreadsheetEditor({
   onTrashed,
   onOpenCreate,
   onOpenEditorSettings,
+  presenceEditors = [],
+  onPresenceUpdate,
 }: SpreadsheetEditorProps) {
+  const presenceThrottleRef = useRef<number>(0);
+  const presenceIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!onPresenceUpdate) return;
+    const pid = page.id;
+    onPresenceUpdate("page_join", pid, { editing: false });
+    return () => {
+      if (presenceIdleTimerRef.current) clearTimeout(presenceIdleTimerRef.current);
+      onPresenceUpdate("page_leave", pid);
+    };
+  }, [page.id, onPresenceUpdate]);
+
+  const signalSheetEditing = useCallback(
+    (sectionLabel?: string) => {
+      if (!onPresenceUpdate || !canEdit) return;
+      const now = Date.now();
+      if (now - presenceThrottleRef.current > 400) {
+        presenceThrottleRef.current = now;
+        onPresenceUpdate("page_update", page.id, {
+          editing: true,
+          section: sectionLabel,
+        });
+      }
+      if (presenceIdleTimerRef.current) clearTimeout(presenceIdleTimerRef.current);
+      presenceIdleTimerRef.current = setTimeout(() => {
+        onPresenceUpdate("page_update", page.id, { editing: false });
+      }, 2600);
+    },
+    [onPresenceUpdate, canEdit, page.id]
+  );
   const { settings: autoSaveSettings, updateSettings: updateAutoSaveSettings } = useAutoSavePreferences(userId);
   const workbookRef = useRef<WorkbookInstance | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -641,6 +686,7 @@ export function SpreadsheetEditor({
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <PagePresenceBar editors={presenceEditors} currentUserId={userId} />
             <TopSaveStatusPill
               userId={userId}
               canEdit={canEdit}
@@ -748,6 +794,8 @@ export function SpreadsheetEditor({
         </div>
       )}
 
+      <ActiveEditingHighlightBanner editors={presenceEditors} currentUserId={userId} />
+
       <div
         onPointerDown={() => {
           userInteractedRef.current = true;
@@ -755,6 +803,14 @@ export function SpreadsheetEditor({
         onKeyDown={() => {
           userInteractedRef.current = true;
         }}
+        style={(() => {
+          const otherEditing = presenceEditors.find(
+            (ed) => ed.editing && ed.user_id !== userId
+          );
+          if (!otherEditing) return undefined;
+          const c = otherEditing.color || pickCollaboratorColor(otherEditing.user_id);
+          return { boxShadow: `inset 0 0 0 2px ${c}88` };
+        })()}
         className="w-full flex-1 min-h-[340px] sm:min-h-[480px] bg-white text-zinc-900 relative overflow-hidden"
       >
         <div className="absolute inset-0">
@@ -766,6 +822,10 @@ export function SpreadsheetEditor({
               const cast = nextSheets as unknown as FortuneSheet[];
               latestSheetsRef.current = cast;
               syncSheetDirty(titleRef.current, iconRef.current, cast);
+              if (userInteractedRef.current) {
+                const activeSheet = cast.find((s) => (s as { status?: number }).status === 1) || cast[0];
+                signalSheetEditing(activeSheet?.name || "Sheet");
+              }
             }}
             onOp={() => {
               if (!canEdit || !userInteractedRef.current) return;

@@ -2,7 +2,9 @@ package ws
 
 import (
 	"encoding/json"
+	"sort"
 	"sync"
+	"time"
 )
 
 // Envelope is the JSON structure sent over WebSocket connections.
@@ -10,6 +12,17 @@ type Envelope struct {
 	Type      string `json:"type"`
 	ChannelID string `json:"channel_id,omitempty"`
 	Payload   any    `json:"payload,omitempty"`
+}
+
+// PageEditor describes a live viewer or active editor inside a doc or spreadsheet.
+type PageEditor struct {
+	UserID      string `json:"user_id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Color       string `json:"color"`
+	Editing     bool   `json:"editing"`
+	Section     string `json:"section,omitempty"`
+	UpdatedAt   int64  `json:"updated_at"`
 }
 
 // VoiceParticipant describes an active participant sitting in a drop-in voice/video room.
@@ -31,11 +44,15 @@ type Client struct {
 	done        chan struct{}
 	closeOnce   sync.Once
 	channels    map[string]bool
+	pages       map[string]bool
 }
 
 func (c *Client) ensureInit() {
 	if c.channels == nil {
 		c.channels = make(map[string]bool)
+	}
+	if c.pages == nil {
+		c.pages = make(map[string]bool)
 	}
 	if c.done == nil {
 		c.done = make(chan struct{})
@@ -57,13 +74,15 @@ func (c *Client) sendNonBlocking(data []byte) {
 	}
 }
 
-// Hub manages active WebSocket clients, channel subscriptions, and live voice room rosters.
+// Hub manages active WebSocket clients, channel subscriptions, live voice rooms, and live doc/sheet presence.
 type Hub struct {
-	mu       sync.RWMutex
-	clients  map[*Client]bool
-	byUser   map[string]map[*Client]bool
-	byChan   map[string]map[*Client]bool
-	voice    map[string]map[string]VoiceParticipant // channelID -> userID -> participant
+	mu      sync.RWMutex
+	clients map[*Client]bool
+	byUser  map[string]map[*Client]bool
+	byChan  map[string]map[*Client]bool
+	byPage  map[string]map[*Client]bool
+	pages   map[string]map[string]PageEditor // pageID -> userID -> PageEditor
+	voice   map[string]map[string]VoiceParticipant
 }
 
 // NewHub constructs an initialized real-time Hub.
@@ -72,6 +91,8 @@ func NewHub() *Hub {
 		clients: make(map[*Client]bool),
 		byUser:  make(map[string]map[*Client]bool),
 		byChan:  make(map[string]map[*Client]bool),
+		byPage:  make(map[string]map[*Client]bool),
+		pages:   make(map[string]map[string]PageEditor),
 		voice:   make(map[string]map[string]VoiceParticipant),
 	}
 }
@@ -129,6 +150,33 @@ func (h *Hub) Unregister(c *Client) {
 			}
 		}
 	}
+
+	var leftPages []string
+	for pageID := range c.pages {
+		if set := h.byPage[pageID]; set != nil {
+			delete(set, c)
+			stillOpenForUser := false
+			for other := range set {
+				if other.UserID == c.UserID {
+					stillOpenForUser = true
+					break
+				}
+			}
+			if len(set) == 0 {
+				delete(h.byPage, pageID)
+			}
+			if !stillOpenForUser {
+				if editors := h.pages[pageID]; editors != nil {
+					delete(editors, c.UserID)
+					if len(editors) == 0 {
+						delete(h.pages, pageID)
+					}
+					leftPages = append(leftPages, pageID)
+				}
+			}
+		}
+	}
+
 	c.closeOnce.Do(func() {
 		if c.done != nil {
 			close(c.done)
@@ -145,6 +193,9 @@ func (h *Hub) Unregister(c *Client) {
 	}
 	for _, chID := range leftVoiceChannels {
 		h.BroadcastVoiceRoster(chID, nil)
+	}
+	for _, pageID := range leftPages {
+		h.BroadcastPagePresence(pageID)
 	}
 }
 
@@ -287,4 +338,123 @@ func (h *Hub) BroadcastVoiceRoster(channelID string, privateRecipientIDs []strin
 		return
 	}
 	h.BroadcastAll("voice.roster_updated", payload)
+}
+
+// JoinPage subscribes a client to real-time presence for pageID and broadcasts the updated editor list.
+func (h *Hub) JoinPage(c *Client, pageID string, ed PageEditor) {
+	if pageID == "" || ed.UserID == "" {
+		return
+	}
+	ed.UpdatedAt = time.Now().UnixMilli()
+	h.mu.Lock()
+	c.ensureInit()
+	c.pages[pageID] = true
+	if h.byPage[pageID] == nil {
+		h.byPage[pageID] = make(map[*Client]bool)
+	}
+	h.byPage[pageID][c] = true
+	if h.pages[pageID] == nil {
+		h.pages[pageID] = make(map[string]PageEditor)
+	}
+	h.pages[pageID][ed.UserID] = ed
+	h.mu.Unlock()
+	h.BroadcastPagePresence(pageID)
+}
+
+// UpdatePageState updates a collaborator's editing flag / active section for pageID and broadcasts it.
+func (h *Hub) UpdatePageState(c *Client, pageID string, ed PageEditor) {
+	if pageID == "" || ed.UserID == "" {
+		return
+	}
+	ed.UpdatedAt = time.Now().UnixMilli()
+	h.mu.Lock()
+	c.ensureInit()
+	if !c.pages[pageID] {
+		c.pages[pageID] = true
+		if h.byPage[pageID] == nil {
+			h.byPage[pageID] = make(map[*Client]bool)
+		}
+		h.byPage[pageID][c] = true
+	}
+	if h.pages[pageID] == nil {
+		h.pages[pageID] = make(map[string]PageEditor)
+	}
+	h.pages[pageID][ed.UserID] = ed
+	h.mu.Unlock()
+	h.BroadcastPagePresence(pageID)
+}
+
+// LeavePage unsubscribes a client from pageID and removes the user if no other tab remains open on that page.
+func (h *Hub) LeavePage(c *Client, pageID string) {
+	if pageID == "" {
+		return
+	}
+	h.mu.Lock()
+	delete(c.pages, pageID)
+	shouldBroadcast := false
+	if set := h.byPage[pageID]; set != nil {
+		delete(set, c)
+		stillOpenForUser := false
+		for other := range set {
+			if other.UserID == c.UserID {
+				stillOpenForUser = true
+				break
+			}
+		}
+		if len(set) == 0 {
+			delete(h.byPage, pageID)
+		}
+		if !stillOpenForUser {
+			if editors := h.pages[pageID]; editors != nil {
+				delete(editors, c.UserID)
+				if len(editors) == 0 {
+					delete(h.pages, pageID)
+				}
+				shouldBroadcast = true
+			}
+		}
+	}
+	h.mu.Unlock()
+	if shouldBroadcast {
+		h.BroadcastPagePresence(pageID)
+	}
+}
+
+// PageEditors returns a sorted snapshot of live viewers/editors currently inside pageID.
+func (h *Hub) PageEditors(pageID string) []PageEditor {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	editors := h.pages[pageID]
+	out := make([]PageEditor, 0, len(editors))
+	for _, ed := range editors {
+		out = append(out, ed)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Editing != out[j].Editing {
+			return out[i].Editing
+		}
+		return out[i].DisplayName < out[j].DisplayName
+	})
+	return out
+}
+
+// BroadcastPagePresence sends the live editor list to every client viewing pageID.
+func (h *Hub) BroadcastPagePresence(pageID string) {
+	editors := h.PageEditors(pageID)
+	data, err := json.Marshal(Envelope{
+		Type: "page.presence",
+		Payload: map[string]any{
+			"page_id": pageID,
+			"editors": editors,
+		},
+	})
+	if err != nil {
+		return
+	}
+	h.mu.RLock()
+	targets := h.byPage[pageID]
+	for c := range targets {
+		c.sendNonBlocking(data)
+	}
+	h.mu.RUnlock()
 }
