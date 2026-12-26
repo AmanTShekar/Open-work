@@ -28,6 +28,7 @@ import type {
   OrgInviteDTO,
   OrganizationDTO,
   PageDTO,
+  PageVersionDTO,
   PermissionDef,
   PushEventDTO,
   RepoAccessDTO,
@@ -548,6 +549,8 @@ export const api = {
       parent_id: string | null;
       clear_parent: boolean;
       content_json: Record<string, unknown>;
+      base_updated_at: string;
+      save_reason: "manual" | "auto" | "convert";
       access_scope: "group" | "role_level" | "author_only";
       min_role_position: number;
       allowed_role_ids: string[];
@@ -566,6 +569,14 @@ export const api = {
     rawFetch<{ trashed: boolean }>(`/work-groups/${groupId}/pages/${pageId}`, { method: "DELETE" }),
   restorePage: (groupId: string, pageId: string) =>
     rawFetch<{ restored: boolean }>(`/work-groups/${groupId}/pages/${pageId}/restore`, { method: "POST" }),
+  listPageVersions: (groupId: string, pageId: string) =>
+    rawFetch<{ versions: PageVersionDTO[] }>(`/work-groups/${groupId}/pages/${pageId}/versions`),
+  getPageVersion: (groupId: string, pageId: string, versionId: string) =>
+    rawFetch<{ version: PageVersionDTO }>(`/work-groups/${groupId}/pages/${pageId}/versions/${versionId}`),
+  restorePageVersion: (groupId: string, pageId: string, versionId: string) =>
+    rawFetch<{ page: PageDTO }>(`/work-groups/${groupId}/pages/${pageId}/versions/${versionId}/restore`, {
+      method: "POST",
+    }),
 
   // Tasks, Jira Sprints, Comments, CSV Import & Reminders
   listSprints: (groupId: string) =>

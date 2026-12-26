@@ -151,6 +151,9 @@ func NewApp(cfg *config.Config, pool *pgxpool.Pool, store *storage.Store, hub *w
 	protected.Patch("/work-groups/:groupId/pages/:pageId", env.UpdatePage)
 	protected.Delete("/work-groups/:groupId/pages/:pageId", env.DeletePage)
 	protected.Post("/work-groups/:groupId/pages/:pageId/restore", env.RestorePage)
+	protected.Get("/work-groups/:groupId/pages/:pageId/versions", env.ListPageVersions)
+	protected.Get("/work-groups/:groupId/pages/:pageId/versions/:versionId", env.GetPageVersion)
+	protected.Post("/work-groups/:groupId/pages/:pageId/versions/:versionId/restore", env.RestorePageVersion)
 
 	// Tasks, Jira Sprints, Issue Comments, CSV Import, 30-Day Trash & Reminders
 	protected.Get("/work-groups/:groupId/sprints", env.ListSprints)

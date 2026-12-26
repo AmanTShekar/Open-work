@@ -458,3 +458,20 @@ func (h *Hub) BroadcastPagePresence(pageID string) {
 	}
 	h.mu.RUnlock()
 }
+
+// BroadcastPageUpdated notifies all clients currently viewing pageID that a newer version was saved.
+func (h *Hub) BroadcastPageUpdated(pageID string, payload any) {
+	data, err := json.Marshal(Envelope{
+		Type:    "page.updated",
+		Payload: payload,
+	})
+	if err != nil {
+		return
+	}
+	h.mu.RLock()
+	targets := h.byPage[pageID]
+	for c := range targets {
+		c.sendNonBlocking(data)
+	}
+	h.mu.RUnlock()
+}

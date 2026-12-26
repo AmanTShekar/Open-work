@@ -5,8 +5,8 @@ import dynamic from "next/dynamic";
 import type { WorkbookInstance } from "@fortune-sheet/react";
 import "@fortune-sheet/react/dist/index.css";
 import type ExcelJS from "exceljs";
-import { Download, FileSpreadsheet, FileText, Maximize2, Minimize2, Plus, Trash2, Upload } from "lucide-react";
-import { api } from "@/lib/api";
+import { Download, FileSpreadsheet, FileText, History, Maximize2, Minimize2, Plus, Trash2, Upload } from "lucide-react";
+import { api, ApiError } from "@/lib/api";
 import { buildPageSnapshotKey, compactSpreadsheetSheets } from "@/lib/autoSaveSettings";
 import { convertFortuneSheetsToTipTapDoc } from "@/lib/docTemplates";
 import type { PageAccessConfig } from "@/lib/pageAccess";
@@ -19,6 +19,7 @@ import {
   pickCollaboratorColor,
   type PageEditorPresence,
 } from "./PagePresenceBar";
+import { PageConflictBanner, PageVersionHistoryDrawer } from "./PageVersionHistoryDrawer";
 import {
   ManualSaveButton,
   SaveNotificationToast,
@@ -50,6 +51,14 @@ interface SpreadsheetEditorProps {
     pageId: string,
     opts?: { editing?: boolean; section?: string }
   ) => void;
+  remoteUpdate?: {
+    page_id: string;
+    updated_at: string;
+    editor_id: string;
+    editor_name: string;
+    reason?: string;
+    seq: number;
+  } | null;
 }
 
 interface FortuneCell {
@@ -150,7 +159,16 @@ export function SpreadsheetEditor({
   onOpenEditorSettings,
   presenceEditors = [],
   onPresenceUpdate,
+  remoteUpdate = null,
 }: SpreadsheetEditorProps) {
+  const [showHistory, setShowHistory] = useState(false);
+  const [conflictEditor, setConflictEditor] = useState<string | null>(null);
+  const baseUpdatedAtRef = useRef<string>(page.updated_at);
+  const lastRemoteSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    baseUpdatedAtRef.current = page.updated_at;
+  }, [page.id, page.updated_at]);
   const presenceThrottleRef = useRef<number>(0);
   const presenceIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -318,7 +336,7 @@ export function SpreadsheetEditor({
   );
 
   const saveWorkbook = useCallback(
-    async (trigger: "manual" | "auto" = "manual") => {
+    async (trigger: "manual" | "auto" = "manual", forceOverwrite = false) => {
       if (!canEdit || inFlightSaveRef.current) return;
       if (trigger === "manual" && typeof document !== "undefined") {
         const activeEl = document.activeElement;
@@ -356,7 +374,11 @@ export function SpreadsheetEditor({
           title: targetTitle,
           icon: targetIcon,
           content_json: { sheets: compact },
+          save_reason: trigger,
+          ...(forceOverwrite ? {} : { base_updated_at: baseUpdatedAtRef.current }),
         });
+        baseUpdatedAtRef.current = res.page.updated_at;
+        setConflictEditor(null);
         lastSavedSnapshotRef.current = currentKey;
         onUpdated(res.page);
         const formattedTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -385,6 +407,9 @@ export function SpreadsheetEditor({
           }
         }
       } catch (e) {
+        if (e instanceof ApiError && e.status === 409) {
+          setConflictEditor("A teammate");
+        }
         setError(e instanceof Error ? e.message : "Failed to save spreadsheet");
       } finally {
         inFlightSaveRef.current = false;
@@ -393,6 +418,57 @@ export function SpreadsheetEditor({
     },
     [canEdit, sheets, groupId, page.id, onUpdated, triggerSaveFeedback, updateDirtyFlag]
   );
+
+  const applyExternalSheet = useCallback(
+    (fresh: PageDTO) => {
+      const nextIcon = normalizePageIconKey(fresh.icon, "sheet");
+      const nextSheets = extractInitialSheets(fresh.content_json);
+      userInteractedRef.current = false;
+      titleRef.current = fresh.title;
+      iconRef.current = nextIcon;
+      latestSheetsRef.current = nextSheets;
+      baseUpdatedAtRef.current = fresh.updated_at;
+      setTitle(fresh.title);
+      setIcon(nextIcon);
+      setSheets(nextSheets);
+      setSheetKey((k) => k + 1);
+      lastSavedSnapshotRef.current = buildPageSnapshotKey({
+        title: fresh.title,
+        icon: nextIcon,
+        contentJson: { sheets: compactSpreadsheetSheets(nextSheets) },
+        fallbackTitle: "Untitled Sheet",
+        fallbackIcon: "sheet",
+      });
+      updateDirtyFlag(false);
+      setConflictEditor(null);
+      setError("");
+      onUpdated(fresh);
+    },
+    [onUpdated, updateDirtyFlag]
+  );
+
+  const loadLatestSheet = useCallback(async () => {
+    try {
+      const res = await api.getPage(groupId, page.id);
+      if (res.page.doc_type !== "sheet") {
+        onUpdated(res.page);
+        return;
+      }
+      applyExternalSheet(res.page);
+    } catch {
+      setError("Failed to load latest spreadsheet");
+    }
+  }, [groupId, page.id, onUpdated, applyExternalSheet]);
+
+  useEffect(() => {
+    if (!remoteUpdate || remoteUpdate.seq === lastRemoteSeqRef.current) return;
+    lastRemoteSeqRef.current = remoteUpdate.seq;
+    if (dirtyRef.current) {
+      setConflictEditor(remoteUpdate.editor_name);
+    } else {
+      void loadLatestSheet();
+    }
+  }, [remoteUpdate, loadLatestSheet]);
 
   useEffect(() => {
     if (!dirty || !canEdit) {
@@ -701,6 +777,16 @@ export function SpreadsheetEditor({
             />
             <button
               type="button"
+              onClick={() => setShowHistory(true)}
+              title="Version History & Restore"
+              aria-label="Version History"
+              className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 text-xs font-medium text-zinc-200 transition"
+            >
+              <History className="w-3.5 h-3.5 text-sky-400" />
+              <span className="hidden lg:inline">History</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setIsFullscreen((v) => !v)}
               aria-pressed={isFullscreen}
               title={isFullscreen ? "Exit Fullscreen (Esc)" : "Fullscreen Spreadsheet"}
@@ -795,6 +881,13 @@ export function SpreadsheetEditor({
       )}
 
       <ActiveEditingHighlightBanner editors={presenceEditors} currentUserId={userId} />
+      {conflictEditor && (
+        <PageConflictBanner
+          editorName={conflictEditor}
+          onLoadLatest={() => void loadLatestSheet()}
+          onOverwrite={() => void saveWorkbook("manual", true)}
+        />
+      )}
 
       <div
         onPointerDown={() => {
@@ -842,6 +935,20 @@ export function SpreadsheetEditor({
       </div>
 
       <SaveNotificationToast toast={saveToast} onDismiss={() => setSaveToast(null)} />
+      <PageVersionHistoryDrawer
+        open={showHistory}
+        groupId={groupId}
+        pageId={page.id}
+        canEdit={canEdit}
+        onClose={() => setShowHistory(false)}
+        onRestored={(restored) => {
+          if (restored.doc_type !== "sheet") {
+            onUpdated(restored);
+            return;
+          }
+          applyExternalSheet(restored);
+        }}
+      />
     </div>
   );
 }

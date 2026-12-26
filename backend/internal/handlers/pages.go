@@ -39,6 +39,82 @@ type PageDTO struct {
 	DeletedAt           *time.Time      `json:"deleted_at,omitempty"`
 }
 
+// PageVersionDTO describes a historical snapshot of a document or spreadsheet.
+type PageVersionDTO struct {
+	ID          string          `json:"id"`
+	PageID      string          `json:"page_id"`
+	Title       string          `json:"title"`
+	Icon        string          `json:"icon"`
+	DocType     string          `json:"doc_type"`
+	ContentJSON json.RawMessage `json:"content_json,omitempty"`
+	SavedBy     *string         `json:"saved_by,omitempty"`
+	SavedByName string          `json:"saved_by_name"`
+	Reason      string          `json:"reason"`
+	CreatedAt   time.Time       `json:"created_at"`
+}
+
+func (e *Env) lookupUserDisplayName(ctx context.Context, uid string) string {
+	if uid == "" {
+		return "Unknown"
+	}
+	var displayName, username string
+	if err := e.Pool.QueryRow(ctx, `SELECT COALESCE(display_name, ''), COALESCE(username, '') FROM users WHERE id = $1`, uid).Scan(&displayName, &username); err == nil {
+		if strings.TrimSpace(displayName) != "" {
+			return strings.TrimSpace(displayName)
+		}
+		if strings.TrimSpace(username) != "" {
+			return strings.TrimSpace(username)
+		}
+	}
+	return "Teammate"
+}
+
+func (e *Env) savePageVersionSnapshot(ctx context.Context, p *PageDTO, uid, editorName, reason string) {
+	if p == nil || p.ID == "" {
+		return
+	}
+	if reason == "" {
+		reason = "manual"
+	}
+	if reason == "auto" {
+		var recent bool
+		_ = e.Pool.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM page_versions
+				WHERE page_id = $1 AND created_at > NOW() - INTERVAL '3 minutes'
+			)
+		`, p.ID).Scan(&recent)
+		if recent {
+			return
+		}
+	}
+	content := p.ContentJSON
+	if len(content) == 0 {
+		content = json.RawMessage(`{}`)
+	}
+	var savedBy any
+	if uid != "" {
+		savedBy = uid
+	}
+	_, err := e.Pool.Exec(ctx, `
+		INSERT INTO page_versions (page_id, work_group_id, title, icon, doc_type, content_json, saved_by, saved_by_name, reason)
+		VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)
+	`, p.ID, p.WorkGroupID, p.Title, p.Icon, p.DocType, []byte(content), savedBy, editorName, reason)
+	if err != nil {
+		return
+	}
+	// Keep storage lean: retain latest 40 snapshots per page.
+	_, _ = e.Pool.Exec(ctx, `
+		DELETE FROM page_versions
+		WHERE page_id = $1 AND id NOT IN (
+			SELECT id FROM page_versions
+			WHERE page_id = $1
+			ORDER BY created_at DESC
+			LIMIT 40
+		)
+	`, p.ID)
+}
+
 type pageAuthMeta struct {
 	CreatedBy           *string
 	AccessScope         string
@@ -494,13 +570,14 @@ func (e *Env) UpdatePage(c *fiber.Ctx) error {
 	var existing PageDTO
 	var existingAllowedRaw, existingEditRolesRaw []byte
 	err = e.Pool.QueryRow(c.Context(), `
-		SELECT p.id, p.created_by, p.access_scope, p.min_role_position, p.allowed_role_ids,
-		       p.edit_scope, p.edit_min_role_position, p.edit_role_ids
+		SELECT p.id, p.doc_type, p.created_by, p.access_scope, p.min_role_position, p.allowed_role_ids,
+		       p.edit_scope, p.edit_min_role_position, p.edit_role_ids, p.updated_at
 		FROM pages p
 		WHERE p.id = $1 AND p.work_group_id = $2 AND p.deleted_at IS NULL
 	`, pageID, groupID).Scan(
-		&existing.ID, &existing.CreatedBy, &existing.AccessScope, &existing.MinRolePosition,
+		&existing.ID, &existing.DocType, &existing.CreatedBy, &existing.AccessScope, &existing.MinRolePosition,
 		&existingAllowedRaw, &existing.EditScope, &existing.EditMinRolePosition, &existingEditRolesRaw,
+		&existing.UpdatedAt,
 	)
 	if err != nil {
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "page not found"})
@@ -520,6 +597,8 @@ func (e *Env) UpdatePage(c *fiber.Ctx) error {
 		ParentID            *string         `json:"parent_id"`
 		ClearParent         bool            `json:"clear_parent"`
 		ContentJSON         json.RawMessage `json:"content_json"`
+		BaseUpdatedAt       *string         `json:"base_updated_at"`
+		SaveReason          *string         `json:"save_reason"`
 		AccessScope         *string         `json:"access_scope"`
 		MinRolePosition     *int            `json:"min_role_position"`
 		AllowedRoleIDs      []string        `json:"allowed_role_ids"`
@@ -531,6 +610,19 @@ func (e *Env) UpdatePage(c *fiber.Ctx) error {
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid body"})
+	}
+
+	// Optimistic concurrency guard: reject silent overwrites if a newer version exists.
+	if body.BaseUpdatedAt != nil && strings.TrimSpace(*body.BaseUpdatedAt) != "" {
+		if baseTime, perr := time.Parse(time.RFC3339Nano, strings.TrimSpace(*body.BaseUpdatedAt)); perr == nil {
+			if existing.UpdatedAt.After(baseTime.Add(500 * time.Millisecond)) {
+				return c.Status(fiber.StatusConflict).JSON(fiber.Map{
+					"error":             "This page was updated by another editor. Reload to see their changes or choose Overwrite.",
+					"conflict":          true,
+					"latest_updated_at": existing.UpdatedAt,
+				})
+			}
+		}
 	}
 
 	touchesAccess := body.AccessScope != nil || body.MinRolePosition != nil ||
@@ -634,6 +726,194 @@ func (e *Env) UpdatePage(c *fiber.Ctx) error {
 	p.AllowedRoleIDs = parseRoleUUIDSlice(allowedRaw)
 	p.EditRoleIDs = parseRoleUUIDSlice(editRolesRaw)
 	finalizePagePermissions(&p, access, uid, isOwner)
+
+	touchesContent := body.Title != nil || body.Icon != nil || contentPtr != nil || docTypePtr != nil
+	if touchesContent {
+		editorName := e.lookupUserDisplayName(c.Context(), uid)
+		reason := "manual"
+		if docTypePtr != nil && *docTypePtr != existing.DocType {
+			reason = "convert"
+		} else if body.SaveReason != nil {
+			r := strings.TrimSpace(*body.SaveReason)
+			if r == "auto" || r == "manual" || r == "convert" {
+				reason = r
+			}
+		}
+		e.savePageVersionSnapshot(c.Context(), &p, uid, editorName, reason)
+		if e.Hub != nil {
+			e.Hub.BroadcastPageUpdated(p.ID, map[string]any{
+				"page_id":     p.ID,
+				"work_group_id": p.WorkGroupID,
+				"title":       p.Title,
+				"icon":        p.Icon,
+				"doc_type":    p.DocType,
+				"updated_at":  p.UpdatedAt,
+				"editor_id":   uid,
+				"editor_name": editorName,
+				"reason":      reason,
+			})
+		}
+	}
+
+	return c.JSON(fiber.Map{"page": p})
+}
+
+// ListPageVersions returns historical snapshot metadata for a page (newest first).
+func (e *Env) ListPageVersions(c *fiber.Ctx) error {
+	uid, isOwner := security.CurrentUser(c)
+	groupID := c.Params("groupId")
+	pageID := c.Params("pageId")
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
+		return handleRBACErr(c, err)
+	}
+	if !rbac.Has(access.Permissions, rbac.PermViewDocs, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "insufficient permissions"})
+	}
+	if !e.resolvePageViewAccess(c.Context(), pageID, uid, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "this page is restricted"})
+	}
+
+	rows, err := e.Pool.Query(c.Context(), `
+		SELECT id, page_id, title, icon, doc_type, saved_by, saved_by_name, reason, created_at
+		FROM page_versions
+		WHERE page_id = $1 AND work_group_id = $2
+		ORDER BY created_at DESC
+		LIMIT 40
+	`, pageID, groupID)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to load version history"})
+	}
+	defer rows.Close()
+
+	versions := []PageVersionDTO{}
+	for rows.Next() {
+		var v PageVersionDTO
+		if err := rows.Scan(&v.ID, &v.PageID, &v.Title, &v.Icon, &v.DocType, &v.SavedBy, &v.SavedByName, &v.Reason, &v.CreatedAt); err != nil {
+			continue
+		}
+		versions = append(versions, v)
+	}
+	return c.JSON(fiber.Map{"versions": versions})
+}
+
+// GetPageVersion returns a single version snapshot including its full content_json for preview.
+func (e *Env) GetPageVersion(c *fiber.Ctx) error {
+	uid, isOwner := security.CurrentUser(c)
+	groupID := c.Params("groupId")
+	pageID := c.Params("pageId")
+	versionID := c.Params("versionId")
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
+		return handleRBACErr(c, err)
+	}
+	if !rbac.Has(access.Permissions, rbac.PermViewDocs, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "insufficient permissions"})
+	}
+	if !e.resolvePageViewAccess(c.Context(), pageID, uid, isOwner) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "this page is restricted"})
+	}
+
+	var v PageVersionDTO
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT id, page_id, title, icon, doc_type, content_json, saved_by, saved_by_name, reason, created_at
+		FROM page_versions
+		WHERE id = $1 AND page_id = $2 AND work_group_id = $3
+	`, versionID, pageID, groupID).Scan(
+		&v.ID, &v.PageID, &v.Title, &v.Icon, &v.DocType, &v.ContentJSON, &v.SavedBy, &v.SavedByName, &v.Reason, &v.CreatedAt,
+	)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "version not found"})
+	}
+	return c.JSON(fiber.Map{"version": v})
+}
+
+// RestorePageVersion rolls a page back to a selected snapshot and records a "restore" version entry.
+func (e *Env) RestorePageVersion(c *fiber.Ctx) error {
+	uid, isOwner := security.CurrentUser(c)
+	groupID := c.Params("groupId")
+	pageID := c.Params("pageId")
+	versionID := c.Params("versionId")
+	access, err := rbac.ResolveGroupAccess(c.Context(), e.Pool, groupID, uid, isOwner)
+	if err != nil {
+		return handleRBACErr(c, err)
+	}
+
+	var existing PageDTO
+	var existingAllowedRaw, existingEditRolesRaw []byte
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT p.id, p.created_by, p.access_scope, p.min_role_position, p.allowed_role_ids,
+		       p.edit_scope, p.edit_min_role_position, p.edit_role_ids
+		FROM pages p
+		WHERE p.id = $1 AND p.work_group_id = $2 AND p.deleted_at IS NULL
+	`, pageID, groupID).Scan(
+		&existing.ID, &existing.CreatedBy, &existing.AccessScope, &existing.MinRolePosition,
+		&existingAllowedRaw, &existing.EditScope, &existing.EditMinRolePosition, &existingEditRolesRaw,
+	)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "page not found"})
+	}
+	existing.AllowedRoleIDs = parseRoleUUIDSlice(existingAllowedRaw)
+	existing.EditRoleIDs = parseRoleUUIDSlice(existingEditRolesRaw)
+	if !canEditPage(access, uid, isOwner, metaFromPageDTO(&existing)) {
+		return c.Status(fiber.StatusForbidden).JSON(fiber.Map{"error": "this page is read-only for your role"})
+	}
+
+	var snap PageVersionDTO
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT id, page_id, title, icon, doc_type, content_json
+		FROM page_versions
+		WHERE id = $1 AND page_id = $2 AND work_group_id = $3
+	`, versionID, pageID, groupID).Scan(&snap.ID, &snap.PageID, &snap.Title, &snap.Icon, &snap.DocType, &snap.ContentJSON)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "version not found"})
+	}
+
+	_, err = e.Pool.Exec(c.Context(), `
+		UPDATE pages
+		SET title = $3, icon = $4, doc_type = $5, content_json = $6::jsonb, updated_by = $7, updated_at = NOW()
+		WHERE id = $1 AND work_group_id = $2 AND deleted_at IS NULL
+	`, pageID, groupID, snap.Title, snap.Icon, snap.DocType, []byte(snap.ContentJSON), uid)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to restore version"})
+	}
+
+	var p PageDTO
+	var allowedRaw, editRolesRaw []byte
+	err = e.Pool.QueryRow(c.Context(), `
+		SELECT `+pageSelectColumns+`, p.content_json
+		FROM pages p
+		LEFT JOIN users u ON u.id = p.created_by
+		WHERE p.id = $1 AND p.work_group_id = $2 AND p.deleted_at IS NULL
+	`, pageID, groupID).Scan(
+		&p.ID, &p.WorkGroupID, &p.ParentID, &p.Title, &p.Icon, &p.DocType,
+		&p.Position, &p.CreatedBy, &p.AuthorUsername, &p.AuthorName,
+		&p.AccessScope, &p.MinRolePosition, &allowedRaw,
+		&p.EditScope, &p.EditMinRolePosition, &editRolesRaw,
+		&p.UpdatedAt, &p.ContentJSON,
+	)
+	if err != nil {
+		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "page not found"})
+	}
+	p.AllowedRoleIDs = parseRoleUUIDSlice(allowedRaw)
+	p.EditRoleIDs = parseRoleUUIDSlice(editRolesRaw)
+	finalizePagePermissions(&p, access, uid, isOwner)
+
+	editorName := e.lookupUserDisplayName(c.Context(), uid)
+	e.savePageVersionSnapshot(c.Context(), &p, uid, editorName, "restore")
+	if e.Hub != nil {
+		e.Hub.BroadcastPageUpdated(p.ID, map[string]any{
+			"page_id":       p.ID,
+			"work_group_id": p.WorkGroupID,
+			"title":         p.Title,
+			"icon":          p.Icon,
+			"doc_type":      p.DocType,
+			"updated_at":    p.UpdatedAt,
+			"editor_id":     uid,
+			"editor_name":   editorName,
+			"reason":        "restore",
+		})
+	}
 	return c.JSON(fiber.Map{"page": p})
 }
 

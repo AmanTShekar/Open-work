@@ -119,6 +119,19 @@ export interface PageDTO {
   deleted_at?: string | null;
 }
 
+export interface PageVersionDTO {
+  id: string;
+  page_id: string;
+  title: string;
+  icon: string;
+  doc_type: "doc" | "sheet";
+  content_json?: Record<string, unknown>;
+  saved_by?: string | null;
+  saved_by_name: string;
+  reason: "manual" | "auto" | "restore" | "convert" | string;
+  created_at: string;
+}
+
 export type TaskStatus = "backlog" | "todo" | "in_progress" | "in_review" | "done";
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 export type IssueType = "epic" | "story" | "task" | "bug" | "subtask";

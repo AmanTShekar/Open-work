@@ -29,6 +29,7 @@ import {
   FileSpreadsheet,
   FileText,
   Film,
+  History,
   Image as ImageIcon,
   Info,
   Maximize2,
@@ -66,6 +67,8 @@ import {
   pickCollaboratorColor,
   type PageEditorPresence,
 } from "./PagePresenceBar";
+import { PageConflictBanner, PageVersionHistoryDrawer } from "./PageVersionHistoryDrawer";
+import { ApiError } from "@/lib/api";
 import {
   ManualSaveButton,
   SaveNotificationToast,
@@ -97,6 +100,14 @@ interface NotionEditorProps {
     pageId: string,
     opts?: { editing?: boolean; section?: string }
   ) => void;
+  remoteUpdate?: {
+    page_id: string;
+    updated_at: string;
+    editor_id: string;
+    editor_name: string;
+    reason?: string;
+    seq: number;
+  } | null;
 }
 
 export function NotionEditor({
@@ -118,7 +129,16 @@ export function NotionEditor({
   onOpenTask,
   presenceEditors = [],
   onPresenceUpdate,
+  remoteUpdate = null,
 }: NotionEditorProps) {
+  const [showHistory, setShowHistory] = useState(false);
+  const [conflictEditor, setConflictEditor] = useState<string | null>(null);
+  const baseUpdatedAtRef = useRef<string>(page.updated_at);
+  const lastRemoteSeqRef = useRef<number>(0);
+
+  useEffect(() => {
+    baseUpdatedAtRef.current = page.updated_at;
+  }, [page.id, page.updated_at]);
   const presenceThrottleRef = useRef<number>(0);
   const presenceIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -363,7 +383,7 @@ export function NotionEditor({
   );
 
   const saveNow = useCallback(
-    async (trigger: "manual" | "auto" = "manual") => {
+    async (trigger: "manual" | "auto" = "manual", forceOverwrite = false) => {
       if (!canEdit || !editor || inFlightSaveRef.current) return;
       const targetTitle = titleRef.current.trim() || "Untitled";
       const targetIcon = iconRef.current.trim() || "doc";
@@ -392,7 +412,11 @@ export function NotionEditor({
           title: targetTitle,
           icon: targetIcon,
           content_json: currentJson,
+          save_reason: trigger,
+          ...(forceOverwrite ? {} : { base_updated_at: baseUpdatedAtRef.current }),
         });
+        baseUpdatedAtRef.current = res.page.updated_at;
+        setConflictEditor(null);
         lastSavedSnapshotRef.current = currentKey;
         onUpdated(res.page);
         const formattedTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -418,6 +442,9 @@ export function NotionEditor({
           }
         }
       } catch (e) {
+        if (e instanceof ApiError && e.status === 409) {
+          setConflictEditor("A teammate");
+        }
         setError(e instanceof Error ? e.message : "Failed to save page");
       } finally {
         inFlightSaveRef.current = false;
@@ -426,6 +453,57 @@ export function NotionEditor({
     },
     [canEdit, editor, groupId, page.id, onUpdated, triggerSaveFeedback, updateDirtyFlag]
   );
+
+  const applyExternalPage = useCallback(
+    (fresh: PageDTO) => {
+      if (!editor) return;
+      suppressDirtyRef.current = true;
+      const nextIcon = normalizePageIconKey(fresh.icon, fresh.doc_type);
+      titleRef.current = fresh.title;
+      iconRef.current = nextIcon;
+      setTitle(fresh.title);
+      setIcon(nextIcon);
+      baseUpdatedAtRef.current = fresh.updated_at;
+      const nextContent = fresh.content_json || { type: "doc", content: [{ type: "paragraph" }] };
+      editor.commands.setContent(nextContent);
+      lastSavedSnapshotRef.current = buildPageSnapshotKey({
+        title: fresh.title,
+        icon: nextIcon,
+        contentJson: editor.getJSON() as Record<string, unknown>,
+        fallbackTitle: "Untitled",
+        fallbackIcon: "doc",
+      });
+      suppressDirtyRef.current = false;
+      updateDirtyFlag(false);
+      setConflictEditor(null);
+      setError("");
+      onUpdated(fresh);
+    },
+    [editor, onUpdated, updateDirtyFlag]
+  );
+
+  const loadLatestFromServer = useCallback(async () => {
+    try {
+      const res = await api.getPage(groupId, page.id);
+      if (res.page.doc_type !== page.doc_type) {
+        onUpdated(res.page);
+        return;
+      }
+      applyExternalPage(res.page);
+    } catch {
+      setError("Failed to load latest version");
+    }
+  }, [groupId, page.id, page.doc_type, onUpdated, applyExternalPage]);
+
+  useEffect(() => {
+    if (!remoteUpdate || remoteUpdate.seq === lastRemoteSeqRef.current) return;
+    lastRemoteSeqRef.current = remoteUpdate.seq;
+    if (dirtyRef.current) {
+      setConflictEditor(remoteUpdate.editor_name);
+    } else {
+      void loadLatestFromServer();
+    }
+  }, [remoteUpdate, loadLatestFromServer]);
 
   // Debounced configurable auto-save (runs only when content actually differs from saved baseline)
   useEffect(() => {
@@ -758,6 +836,17 @@ export function NotionEditor({
                 <MoveHorizontal className="w-3.5 h-3.5 text-emerald-400" />
               )}
               <span className="hidden lg:inline">{widthMode === "wide" ? "Full Width" : "Page View"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowHistory(true)}
+              title="Version History & Restore"
+              aria-label="Version History"
+              className="h-8 inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 hover:bg-zinc-800 px-2.5 text-xs font-medium text-zinc-200 transition"
+            >
+              <History className="w-3.5 h-3.5 text-sky-400" />
+              <span className="hidden lg:inline">History</span>
             </button>
 
             <button
@@ -1262,6 +1351,13 @@ export function NotionEditor({
             })()}
           >
             <ActiveEditingHighlightBanner editors={presenceEditors} currentUserId={userId} />
+            {conflictEditor && (
+              <PageConflictBanner
+                editorName={conflictEditor}
+                onLoadLatest={() => void loadLatestFromServer()}
+                onOverwrite={() => void saveNow("manual", true)}
+              />
+            )}
             <EditorContent editor={editor} />
           </div>
         </div>
@@ -1305,6 +1401,20 @@ export function NotionEditor({
       </footer>
 
       <SaveNotificationToast toast={saveToast} onDismiss={() => setSaveToast(null)} />
+      <PageVersionHistoryDrawer
+        open={showHistory}
+        groupId={groupId}
+        pageId={page.id}
+        canEdit={canEdit}
+        onClose={() => setShowHistory(false)}
+        onRestored={(restored) => {
+          if (restored.doc_type !== page.doc_type) {
+            onUpdated(restored);
+            return;
+          }
+          applyExternalPage(restored);
+        }}
+      />
     </div>
   );
 }

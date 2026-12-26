@@ -267,6 +267,14 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
   const lastHandledWsSeqRef = useRef<number>(0);
   const [dmTypingUsers, setDmTypingUsers] = useState<Record<string, number>>({});
   const [pagePresence, setPagePresence] = useState<Record<string, PageEditorPresence[]>>({});
+  const [remotePageUpdate, setRemotePageUpdate] = useState<{
+    page_id: string;
+    updated_at: string;
+    editor_id: string;
+    editor_name: string;
+    reason?: string;
+    seq: number;
+  } | null>(null);
   const activePresencePageRef = useRef<string>("");
   const [onlineUserIds, setOnlineUserIds] = useState<Set<string>>(new Set());
   const [popupDmChannelId, setPopupDmChannelId] = useState<string>("");
@@ -857,6 +865,40 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
       const p = lastWsEvent.payload as { page_id?: string; editors?: PageEditorPresence[] };
       if (p.page_id && Array.isArray(p.editors)) {
         setPagePresence((prev) => ({ ...prev, [p.page_id!]: p.editors! }));
+      }
+    } else if (lastWsEvent.type === "page.updated" && lastWsEvent.payload) {
+      const p = lastWsEvent.payload as {
+        page_id?: string;
+        updated_at?: string;
+        editor_id?: string;
+        editor_name?: string;
+        title?: string;
+        icon?: string;
+        doc_type?: "doc" | "sheet";
+        reason?: string;
+      };
+      if (p.page_id && p.updated_at && p.editor_id && p.editor_id !== user.id) {
+        setRemotePageUpdate({
+          page_id: p.page_id,
+          updated_at: p.updated_at,
+          editor_id: p.editor_id,
+          editor_name: p.editor_name || "A teammate",
+          reason: p.reason,
+          seq: lastWsEvent.seq,
+        });
+        setPages((prev) =>
+          prev.map((pg) =>
+            pg.id === p.page_id
+              ? {
+                  ...pg,
+                  ...(p.title ? { title: p.title } : {}),
+                  ...(p.icon ? { icon: p.icon } : {}),
+                  ...(p.doc_type ? { doc_type: p.doc_type } : {}),
+                  updated_at: p.updated_at!,
+                }
+              : pg
+          )
+        );
       }
     } else if (lastWsEvent.type === "dm.typing" && lastWsEvent.payload) {
       const p = lastWsEvent.payload as { channel_id: string; user_id: string; is_typing?: boolean };
@@ -3032,6 +3074,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     canConfigureAccess={Boolean((activePage.is_author || canAdminGroup || effectiveIsOwner) && !previewRole)}
                     presenceEditors={pagePresence[activePage.id] || []}
                     onPresenceUpdate={sendPagePresenceWS}
+                    remoteUpdate={remotePageUpdate?.page_id === activePage.id ? remotePageUpdate : null}
                     onOpenCreate={canEditDocs ? () => openDocCreateModal(null, "sheet", "blank-sheet") : undefined}
                     onOpenEditorSettings={() => {
                       setSecurityModalTab("editor");
@@ -3063,6 +3106,7 @@ export function WorkspaceShell({ user: initialUser, initialTwoFA, onLogout }: Wo
                     canConfigureAccess={Boolean((activePage.is_author || canAdminGroup || effectiveIsOwner) && !previewRole)}
                     presenceEditors={pagePresence[activePage.id] || []}
                     onPresenceUpdate={sendPagePresenceWS}
+                    remoteUpdate={remotePageUpdate?.page_id === activePage.id ? remotePageUpdate : null}
                     users={allUsers}
                     pageTasks={tasks.filter((t) => (isNotionTaskItem(t) ? canViewTasks : canViewJira))}
                     canManageTasks={canManageTasks}
