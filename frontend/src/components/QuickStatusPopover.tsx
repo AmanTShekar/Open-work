@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, Pencil, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { api } from "@/lib/api";
 import {
@@ -56,17 +57,46 @@ export function QuickStatusPopover({
   onClose,
 }: QuickStatusPopoverProps) {
   const popoverRef = useRef<HTMLDivElement>(null);
+  const [coords, setCoords] = useState<{ bottom: number; left: number; width: number; maxHeight: number } | null>(null);
   const [customDraft, setCustomDraft] = useState(user.custom_status || "");
   const [expiryPreset, setExpiryPreset] = useState<ExpiryPreset>("none");
   const [saving, setSaving] = useState(false);
   const [savedFlag, setSavedFlag] = useState(false);
   const [err, setErr] = useState("");
 
+  const updateCoords = useCallback(() => {
+    const vh = window.innerHeight;
+    const vw = window.innerWidth;
+    const el = anchorRef?.current;
+    const margin = 10;
+    const width = vw < 640 ? Math.min(340, vw - margin * 2) : 328;
+
+    if (!el) {
+      setCoords({
+        bottom: margin + 64,
+        left: margin,
+        width,
+        maxHeight: Math.max(240, vh - 88),
+      });
+      return;
+    }
+
+    const rect = el.getBoundingClientRect();
+    let left = vw < 640 ? Math.max(margin, (vw - width) / 2) : rect.left;
+    if (left + width > vw - margin) {
+      left = Math.max(margin, vw - width - margin);
+    }
+    const bottom = Math.max(margin, vh - rect.top + 8);
+    const maxHeight = Math.max(220, vh - bottom - margin);
+    setCoords({ bottom, left, width, maxHeight });
+  }, [anchorRef]);
+
   useEffect(() => {
     setCustomDraft(user.custom_status || "");
   }, [user.custom_status]);
 
   useEffect(() => {
+    updateCoords();
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") onClose();
     }
@@ -75,15 +105,20 @@ export function QuickStatusPopover({
       if (!target) return;
       if (popoverRef.current?.contains(target)) return;
       if (anchorRef?.current?.contains(target)) return;
+      if ((target as Element).closest?.('[role="listbox"]')) return;
       onClose();
     }
     document.addEventListener("keydown", handleKeyDown);
     document.addEventListener("mousedown", handleMouseDown);
+    window.addEventListener("resize", updateCoords);
+    window.addEventListener("scroll", updateCoords, true);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("mousedown", handleMouseDown);
+      window.removeEventListener("resize", updateCoords);
+      window.removeEventListener("scroll", updateCoords, true);
     };
-  }, [anchorRef, onClose]);
+  }, [anchorRef, onClose, updateCoords]);
 
   async function persistPresence(
     nextStatus: UserSummary["status"],
@@ -142,13 +177,21 @@ export function QuickStatusPopover({
   const banner = user.banner_color || "#1e1b4b";
   const accent = user.accent_color || "#6366f1";
 
-  return (
+  if (typeof document === "undefined" || !coords) return null;
+
+  return createPortal(
     <div
       ref={popoverRef}
       role="dialog"
       aria-label="Status and availability"
-      style={{ borderColor: `${settings.active_color}55` }}
-      className="absolute bottom-full left-2 right-2 sm:right-auto sm:w-[330px] mb-2.5 z-40 rounded-2xl border bg-zinc-950/98 backdrop-blur-md shadow-2xl overflow-hidden text-zinc-100 max-h-[82vh] overflow-y-auto"
+      style={{
+        borderColor: `${settings.active_color}55`,
+        bottom: coords.bottom,
+        left: coords.left,
+        width: coords.width,
+        maxHeight: coords.maxHeight,
+      }}
+      className="fixed z-[210] rounded-2xl border bg-zinc-950/98 backdrop-blur-md shadow-2xl text-zinc-100 overflow-y-auto overflow-x-hidden"
     >
       {/* Mini Banner Header */}
       <div
@@ -374,6 +417,7 @@ export function QuickStatusPopover({
           </span>
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
